@@ -4,6 +4,8 @@ Trust and Believe
 
 T&B Voice Presence Ledger backend deployment files are included under `server/`.
 
+[내기·계약 설정 및 배포](TREASURY.md)
+
 ## Deploy
 
 - Backend root directory: `server`

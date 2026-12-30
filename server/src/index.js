@@ -6,6 +6,7 @@ import { initializeDatabase, interruptActiveSessions } from "./db.js";
 import { createDiscordClient } from "./discordClient.js";
 import { createVoiceStatsRouter } from "./routes/voiceStats.js";
 import { handleVoiceLedgerEvents } from "./voiceEvents.js";
+import { installTreasury } from "./installTreasury.js";
 
 function isAllowedOrigin(origin, allowedOrigins) {
   if (!origin) {
@@ -45,6 +46,8 @@ async function main() {
   }
 
   const app = express();
+  const client = createDiscordClient(config);
+  installTreasury(app, client, config);
 
   app.use(
     cors({
@@ -85,7 +88,6 @@ async function main() {
     console.log(`Voice Ledger API listening on http://localhost:${config.apiPort}`);
   });
 
-  const client = createDiscordClient(config);
   await client.login(config.discordBotToken);
 }
 

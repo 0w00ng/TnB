@@ -1,3 +1,4 @@
+import Treasury, { TreasuryArchive } from "./Treasury.jsx";
 import { useEffect, useState } from "react";
 import {
   fetchActiveVoiceSessions,
@@ -10,6 +11,7 @@ import {
 const nav = [
   ["홈", "/"],
   ["디스코드 운영", "/systems/voice-ledger"],
+  ["내기·계약", "/systems/treasury"],
   ["기록보관소", "/archive"],
 ];
 
@@ -28,7 +30,7 @@ const modules = [
   ["창립 멤버 등록소", "TnB 멤버들의 역할, 별명, 캐릭터를 정리한 공식 인물 등록소입니다.", "#members", "Active"],
   ["디스코드 운영 시스템", "음성채널 체류시간과 활동 흐름을 실제 데이터로 관리하는 운영 시스템입니다.", "/systems/voice-ledger", "Beta"],
   ["내부 신화 기록소", "대화에서 파생된 사건과 내부 밈을 고급스러운 보고서처럼 보관합니다.", "/archive", "Active"],
-  ["경쟁 운영 보드", "내전, 게임 기록, 순위표를 관리할 예정인 경쟁 운영 보드입니다.", null, "준비 중"],
+  ["내기·계약", "한 명만 더 오면 되는데. 게임 모집과 내기 조건을 정하고 디스코드에 공유하세요.", "/systems/treasury", "Beta"],
 ];
 
 const incidents = [
@@ -38,20 +40,6 @@ const incidents = [
   ["채팅봇 궁합 폭주", "궁합 점수 하나로 멤버 관계도와 내부 밈이 동시에 재편된 봇 사고."],
   ["팀채팅 이전", "새 방, 새 로고, 새 방장 권한이 한 번에 재정의된 조직 이전 사건."],
   ["박다인 초대 사건", "외부 인원 초대로 private crew의 보안 감각이 가장 크게 흔들린 사건."],
-];
-
-const fallbackSummary = {
-  todayTotalLabel: "1분 미만",
-  weekTotalLabel: "1분 미만",
-  mostActiveMember: "기록 없음",
-  mostOccupiedChannel: "기록 없음",
-  activeSessionCount: 0,
-};
-
-const fallbackRanking = [
-  { rank: 1, displayName: "김영웅", totalTimeLabel: "12시간 40분", sessionCount: 8, mainChannel: "General", status: "미리보기" },
-  { rank: 2, displayName: "김준범", totalTimeLabel: "10시간 15분", sessionCount: 6, mainChannel: "Lounge", status: "미리보기" },
-  { rank: 3, displayName: "권우철", totalTimeLabel: "8시간 32분", sessionCount: 5, mainChannel: "Operations", status: "미리보기" },
 ];
 
 function go(path) {
@@ -82,6 +70,7 @@ function Shell({ children }) {
               <p className="mt-1 text-[10px] font-bold tracking-[0.18em] text-[#9e9176]">TRUST AND BELIEVE</p>
             </div>
           </button>
+          <button className="md:hidden text-sm text-amber-100" onClick={() => go("/systems/treasury")}>내기·계약</button>
           <nav className="hidden items-center gap-2 md:flex">
             {nav.map(([label, href]) => (
               <button key={href} onClick={() => go(href)} className="rounded-full border border-white/10 bg-black/20 px-5 py-2.5 text-sm font-semibold text-[#f3ead8] transition hover:-translate-y-0.5 hover:border-[#d8b76f]/45 hover:bg-[#d8b76f]/10 hover:text-[#f5d58b]">
@@ -155,8 +144,8 @@ function HomePage() {
 
 function VoiceLedgerPage() {
   const [range, setRange] = useState("today");
-  const [summary, setSummary] = useState(fallbackSummary);
-  const [ranking, setRanking] = useState(fallbackRanking);
+  const [summary, setSummary] = useState({});
+  const [ranking, setRanking] = useState([]);
   const [recent, setRecent] = useState([]);
   const [active, setActive] = useState([]);
   const [connected, setConnected] = useState(false);
@@ -166,7 +155,7 @@ function VoiceLedgerPage() {
     try {
       const [s, r, recentRows, activeRows] = await Promise.all([fetchVoiceSummary(), fetchVoiceRanking(range), fetchRecentVoiceSessions(), fetchActiveVoiceSessions()]);
       setSummary(s); setRanking(r); setRecent(recentRows); setActive(activeRows); setConnected(true);
-    } catch { setConnected(false); } finally { setLoading(false); }
+    } catch { setConnected(false); setRanking([]); setRecent([]); setActive([]); } finally { setLoading(false); }
   }
 
   useEffect(() => { load(); }, [range]);
@@ -178,7 +167,7 @@ function VoiceLedgerPage() {
   }, [range]);
 
   const summaryCards = [["오늘 누적", summary.todayTotalLabel], ["최근 7일", summary.weekTotalLabel], ["최다 활동 멤버", summary.mostActiveMember], ["최다 사용 채널", summary.mostOccupiedChannel], ["현재 접속 세션", `${summary.activeSessionCount ?? 0}개`]];
-  return <Shell><main className="mx-auto max-w-7xl px-5 py-16 sm:px-8 lg:px-10"><section className="grid gap-10 lg:grid-cols-[0.9fr_1.1fr]"><div><Badge>{connected ? "Discord 연결됨" : "미리보기 데이터"}</Badge><h1 className="mt-7 text-5xl font-black text-[#fff8e6] md:text-7xl">T&B Voice Presence Ledger</h1><p className="mt-6 text-lg leading-8 text-[#cfc6ad]/80">디스코드 음성채널 체류시간을 기반으로 TnB 멤버들의 활동량을 기록하고 통계화하는 내부 운영 시스템입니다.</p><p className="mt-4 text-sm text-[#9e9176]">{connected ? "Discord Bot과 연결되어 실제 데이터를 표시하고 있습니다." : "API 연결 실패 시 미리보기 데이터가 표시됩니다."}</p></div><Card><div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{summaryCards.map(([label, value]) => <div key={label} className="rounded-xl border border-white/10 bg-black/25 p-4"><p className="text-sm text-[#9e9176]">{label}</p><p className="mt-2 text-2xl font-black text-[#fff8e6]">{loading ? "불러오는 중" : value}</p></div>)}</div></Card></section><section className="mt-14"><div className="mb-5 flex flex-wrap items-center justify-between gap-3"><h2 className="text-2xl font-black text-[#fff8e6]">활동 랭킹</h2><div className="flex gap-2">{[["today","오늘"],["week","7일"],["month","30일"],["total","전체"]].map(([key,label]) => <button key={key} onClick={() => setRange(key)} className={`rounded-full px-4 py-2 text-sm font-bold ${range === key ? "bg-[#d8b76f] text-[#15100a]" : "border border-white/10 text-[#f4ead8]"}`}>{label}</button>)}</div></div><Card className="overflow-x-auto p-0"><table className="w-full min-w-[760px] text-left text-sm"><thead className="border-b border-white/10 text-[#d8b76f]"><tr>{["순위","멤버","누적 체류시간","세션 수","주요 채널","상태"].map((h) => <th key={h} className="px-5 py-4">{h}</th>)}</tr></thead><tbody>{ranking.map((row) => <tr key={`${row.rank}-${row.displayName}`} className="border-b border-white/5"><td className="px-5 py-4 text-[#d8b76f]">{row.rank}</td><td className="px-5 py-4 font-bold text-[#fff8e6]">{row.displayName}</td><td className="px-5 py-4">{row.totalTimeLabel}</td><td className="px-5 py-4">{row.sessionCount}</td><td className="px-5 py-4">{row.mainChannel}</td><td className="px-5 py-4">{row.status}</td></tr>)}</tbody></table></Card></section><section className="mt-10 grid gap-5 lg:grid-cols-2"><List title="현재 접속 중" rows={active} empty="현재 접속 중인 세션이 없습니다." /><List title="최근 완료 세션" rows={recent} empty="최근 완료된 세션이 없습니다." /></section></main></Shell>;
+  return <Shell><main className="mx-auto max-w-7xl px-5 py-16 sm:px-8 lg:px-10"><section className="grid gap-10 lg:grid-cols-[0.9fr_1.1fr]"><div><Badge>{connected ? "Discord 연결됨" : loading ? "연결 중" : "연결 대기"}</Badge><h1 className="mt-7 text-5xl font-black text-[#fff8e6] md:text-7xl">T&B Voice Presence Ledger</h1><p className="mt-6 text-lg leading-8 text-[#cfc6ad]/80">디스코드 음성채널 체류시간을 기반으로 TnB 멤버들의 활동량을 기록하고 통계화하는 내부 운영 시스템입니다.</p><p className="mt-4 text-sm text-[#9e9176]">{connected ? "Discord Bot과 연결되어 실제 데이터를 표시하고 있습니다." : loading ? "음성 기록을 불러오고 있습니다." : "음성 기록 서버에 연결할 수 없습니다. 자동으로 다시 시도합니다."}</p></div><Card><div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{summaryCards.map(([label, value]) => <div key={label} className="rounded-xl border border-white/10 bg-black/25 p-4"><p className="text-sm text-[#9e9176]">{label}</p><p className="mt-2 text-2xl font-black text-[#fff8e6]">{loading ? "불러오는 중" : connected ? value : "—"}</p></div>)}</div></Card></section><section className="mt-14"><div className="mb-5 flex flex-wrap items-center justify-between gap-3"><h2 className="text-2xl font-black text-[#fff8e6]">활동 랭킹</h2><div className="flex gap-2">{[["today","오늘"],["week","7일"],["month","30일"],["total","전체"]].map(([key,label]) => <button key={key} onClick={() => setRange(key)} className={`rounded-full px-4 py-2 text-sm font-bold ${range === key ? "bg-[#d8b76f] text-[#15100a]" : "border border-white/10 text-[#f4ead8]"}`}>{label}</button>)}</div></div><Card className="overflow-x-auto p-0"><table className="w-full min-w-[760px] text-left text-sm"><thead className="border-b border-white/10 text-[#d8b76f]"><tr>{["순위","멤버","누적 체류시간","세션 수","주요 채널","상태"].map((h) => <th key={h} className="px-5 py-4">{h}</th>)}</tr></thead><tbody>{ranking.map((row) => <tr key={`${row.rank}-${row.displayName}`} className="border-b border-white/5"><td className="px-5 py-4 text-[#d8b76f]">{row.rank}</td><td className="px-5 py-4 font-bold text-[#fff8e6]">{row.displayName}</td><td className="px-5 py-4">{row.totalTimeLabel}</td><td className="px-5 py-4">{row.sessionCount}</td><td className="px-5 py-4">{row.mainChannel}</td><td className="px-5 py-4">{row.status}</td></tr>)}</tbody></table></Card></section><section className="mt-10 grid gap-5 lg:grid-cols-2"><List title="현재 접속 중" rows={active} empty="현재 접속 중인 세션이 없습니다." /><List title="최근 완료 세션" rows={recent} empty="최근 완료된 세션이 없습니다." /></section></main></Shell>;
 }
 
 function List({ title, rows, empty }) {
@@ -187,13 +176,14 @@ function List({ title, rows, empty }) {
 
 function ArchivePage() {
   const [selected, setSelected] = useState(null);
-  return <Shell><main className="mx-auto max-w-7xl px-5 py-16 sm:px-8 lg:px-10"><section className="text-center"><Badge>RESTRICTED ARCHIVE</Badge><h1 className="mt-7 font-serif text-5xl font-black text-[#fff8e6] md:text-7xl">Internal Mythology Archive</h1><p className="mx-auto mt-6 max-w-3xl text-lg leading-8 text-[#cfc6ad]/80">T&B 내부에서 실제 대화와 사건을 기반으로 정리한 비공식 기록 보관소입니다. 모든 사건은 과장, 왜곡, 내부 밈, 그리고 약간의 진실로 구성되어 있습니다.</p></section><section className="mt-14 grid gap-5 md:grid-cols-3">{[["기록 사건","6"],["창립 멤버","8"],["프라이빗 크루","1"]].map(([label, value]) => <Card key={label}><p className="text-sm text-[#9e9176]">{label}</p><p className="mt-2 text-4xl font-black text-[#f5d58b]">{value}</p></Card>)}</section><section className="mt-12 grid gap-5 md:grid-cols-2 xl:grid-cols-3">{incidents.map(([title, description]) => <Card key={title} className="min-h-[260px]"><Badge>INCIDENT REPORT</Badge><h2 className="mt-5 text-2xl font-black text-[#fff8e6]">{title}</h2><p className="mt-4 text-sm leading-7 text-[#cfc6ad]/78">{description}</p><button onClick={() => setSelected([title, description])} className="mt-6 rounded-2xl border border-[#d8b76f]/35 bg-[#d8b76f]/10 px-4 py-3 text-sm font-black text-[#f4d993]">상세 보기</button></Card>)}</section></main>{selected && <div className="fixed inset-0 z-[80] overflow-y-auto bg-black/72 px-4 py-8 backdrop-blur-md" onClick={() => setSelected(null)}><div className="mx-auto mt-16 max-w-2xl rounded-3xl border border-[#d8b76f]/25 bg-[#05070b] p-7 shadow-[0_0_100px_rgba(216,183,111,0.18)]" onClick={(event) => event.stopPropagation()}><Badge>INCIDENT INTELLIGENCE</Badge><h2 className="mt-5 text-3xl font-black text-[#fff8e6]">{selected[0]}</h2><p className="mt-5 text-base leading-8 text-[#cfc6ad]/82">{selected[1]}</p><button onClick={() => setSelected(null)} className="mt-7 rounded-2xl bg-[#d8b76f] px-5 py-3 text-sm font-black text-[#15100a]">닫기</button></div></div>}</Shell>;
+  return <Shell><main className="mx-auto max-w-7xl px-5 py-16 sm:px-8 lg:px-10"><section className="text-center"><Badge>RESTRICTED ARCHIVE</Badge><h1 className="mt-7 font-serif text-5xl font-black text-[#fff8e6] md:text-7xl">Internal Mythology Archive</h1><p className="mx-auto mt-6 max-w-3xl text-lg leading-8 text-[#cfc6ad]/80">T&B 내부에서 실제 대화와 사건을 기반으로 정리한 비공식 기록 보관소입니다. 모든 사건은 과장, 왜곡, 내부 밈, 그리고 약간의 진실로 구성되어 있습니다.</p></section><section className="mt-14 grid gap-5 md:grid-cols-3">{[["기록 사건","6"],["창립 멤버","8"],["프라이빗 크루","1"]].map(([label, value]) => <Card key={label}><p className="text-sm text-[#9e9176]">{label}</p><p className="mt-2 text-4xl font-black text-[#f5d58b]">{value}</p></Card>)}</section><section className="mt-12 grid gap-5 md:grid-cols-2 xl:grid-cols-3">{incidents.map(([title, description]) => <Card key={title} className="min-h-[260px]"><Badge>INCIDENT REPORT</Badge><h2 className="mt-5 text-2xl font-black text-[#fff8e6]">{title}</h2><p className="mt-4 text-sm leading-7 text-[#cfc6ad]/78">{description}</p><button onClick={() => setSelected([title, description])} className="mt-6 rounded-2xl border border-[#d8b76f]/35 bg-[#d8b76f]/10 px-4 py-3 text-sm font-black text-[#f4d993]">상세 보기</button></Card>)}</section><TreasuryArchive /></main>{selected && <div className="fixed inset-0 z-[80] overflow-y-auto bg-black/72 px-4 py-8 backdrop-blur-md" onClick={() => setSelected(null)}><div className="mx-auto mt-16 max-w-2xl rounded-3xl border border-[#d8b76f]/25 bg-[#05070b] p-7 shadow-[0_0_100px_rgba(216,183,111,0.18)]" onClick={(event) => event.stopPropagation()}><Badge>INCIDENT INTELLIGENCE</Badge><h2 className="mt-5 text-3xl font-black text-[#fff8e6]">{selected[0]}</h2><p className="mt-5 text-base leading-8 text-[#cfc6ad]/82">{selected[1]}</p><button onClick={() => setSelected(null)} className="mt-7 rounded-2xl bg-[#d8b76f] px-5 py-3 text-sm font-black text-[#15100a]">닫기</button></div></div>}</Shell>;
 }
 
 export default function App() {
   const [path, setPath] = useState(window.location.pathname);
   useEffect(() => { const onPop = () => setPath(window.location.pathname); window.addEventListener("popstate", onPop); return () => window.removeEventListener("popstate", onPop); }, []);
   if (path === "/systems/voice-ledger") return <VoiceLedgerPage />;
+  if (path === "/systems/treasury") return <Shell><Treasury /></Shell>;
   if (path === "/archive") return <ArchivePage />;
   return <HomePage />;
 }

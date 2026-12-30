@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/api/treasury/:route*",
+      "destination": "/api/treasury?route=:route*"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

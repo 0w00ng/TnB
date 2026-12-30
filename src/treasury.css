@@ -1,0 +1,99 @@
+.treasury {
+  overflow-wrap: anywhere;
+}
+.treasury h2 {
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+.treasury button,
+.treasury a {
+  border: 1px solid #ffffff38;
+  border-radius: 999px;
+  padding: 0.65rem 1rem;
+  font-size: 0.9rem;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.treasury button:hover:not(:disabled) {
+  border-color: #daa849;
+}
+.treasury button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.treasury .paper,
+.treasury .listing,
+.treasury .ink {
+  background: #faf7ef;
+  color: #202327;
+  padding: clamp(1rem, 3vw, 1.75rem);
+  border-radius: 1.4rem;
+  min-width: 0;
+}
+.treasury .ink {
+  background: #131d2d;
+  color: #faf7ef;
+  border: 1px solid #ffffff20;
+}
+.treasury .ink b {
+  color: #ffe3a6;
+}
+.treasury .listing {
+  display: grid;
+  gap: 0.45rem;
+  text-align: left;
+  border: 2px solid transparent;
+}
+.treasury .listing strong {
+  font-size: 1.18rem;
+}
+.treasury .listing small {
+  color: #57534e;
+}
+.treasury .paper button,
+.treasury .pill {
+  border: 1px solid #cdc6b8;
+}
+.treasury .pill {
+  padding: 0.5rem 0.8rem;
+  border-radius: 1rem;
+  font-size: 0.85rem;
+}
+.treasury .primary,
+.treasury button[aria-pressed="true"] {
+  background: #ffdea1;
+  color: #251b0c;
+}
+.treasury label {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 700;
+  min-width: 0;
+}
+.treasury :is(input, textarea, select) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin: 0.45rem 0 0.75rem;
+  background: white;
+  padding: 0.75rem;
+  border: 1px solid #d6d3d1;
+  border-radius: 0.75rem;
+  font-size: 1rem;
+  font-weight: 400;
+}
+.treasury .paper .line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  width: 100%;
+  gap: 0.5rem;
+  padding: 1rem 0;
+  border: 0;
+  border-bottom: 1px solid #ded8cc;
+  border-radius: 0;
+  text-align: left;
+  opacity: 1;
+}
