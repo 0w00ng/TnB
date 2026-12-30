@@ -14,6 +14,7 @@ import {
 import { check, TreasuryError } from "./treasury.js";
 import { guildMember } from "./routes/treasury.js";
 import { getDb } from "./db.js";
+import { prepareShop, shopBlock } from "./discordShop.js";
 
 const meeting = ["solo", "speech", "filibuster", "martial", "hearing", "disband"];
 const pick = (list, id) => list.find((x) => x.id === id);
@@ -25,7 +26,7 @@ const ids = (value) =>
     .filter((x) => /^\d{16,20}$/.test(x));
 export function connectCivic(client, config, store) {
   const portal = store.portal,
-    env = config.bindings ?? process.env;
+    env = { ...(config.bindings ?? process.env) };
   const channels = ids(env.TNB_EVENT_CHANNELS);
   const guild = () => client.guilds.cache.get(config.discordGuildId);
   const room = (id) => {
@@ -50,15 +51,25 @@ export function connectCivic(client, config, store) {
       setEffect(x.id, { before });
     };
     if (["kick", "move", "cell", "exile", "mute", "disband"].includes(key)) {
+      if (x.event && (source !== x.source || state(x.actor) !== source || m.voice.serverMute)) {
+        setEffect(x.id, { end: Date.now(), restored: true });
+        return;
+      }
       check(channels.includes(source) && source === state(x.actor), "같은 이벤트 채널에서만 가능합니다.");
       if (key === "mute") {
-        const ch = room(source),
-          prior = overwrite(ch, target);
-        check(!m.voice.serverMute && !prior?.deny.has("Speak"));
-        before.speak = prior?.allow.has("Speak") ? true : null;
-        before.existed = !!prior;
+        check(
+          m.voice.serverMute === false &&
+            x.until &&
+            room(source).permissionsFor(g.members.me).has("MuteMembers"),
+        );
+        before.serverMute = false;
         save();
-        await ch.permissionOverwrites.edit(m, { Speak: false }, { reason });
+        try {
+          await m.voice.setMute(true, reason);
+        } catch (err) {
+          if (err.status >= 400 && err.status < 500) setEffect(x.id, { before: null });
+          throw err;
+        }
       } else if (["kick", "disband"].includes(key)) {
         save();
         await m.voice.disconnect(reason);
@@ -147,7 +158,12 @@ export function connectCivic(client, config, store) {
       target = x.target;
     if (!b) return;
     const reason = "T&B 원상복구 " + x.id;
-    if (x.key === "mute") {
+    if (x.key === "mute" && b.serverMute === false) {
+      const voice = g.voiceStates.cache.get(target);
+      if (!voice?.channelId) return false;
+      if (voice.serverMute) await voice.setMute(false, reason);
+    } else if (x.key === "mute") {
+      // Restore channel overrides left by deployments predating server mute.
       const ch = g.channels.cache.get(b.source),
         rule = ch && overwrite(ch, target);
       if (rule?.deny.has("Speak")) {
@@ -184,13 +200,18 @@ export function connectCivic(client, config, store) {
     if (!store.disabled) portal.tick();
     for (const x of portal.load().effects.filter((x) => x.remote && !x.restored)) {
       try {
-        if (x.key === "mute" && x.applied && state(x.target) !== x.before.source)
+        if (
+          x.key === "mute" &&
+          x.applied &&
+          !x.end &&
+          (state(x.target) !== x.before.source || (x.event && state(x.actor) !== x.before.source))
+        )
           setEffect(x.id, { end: Date.now() });
         const live = pick(portal.load().effects, x.id);
         if (live.end) {
-          if (!live.applied && !live.before && !store.disabled)
+          if (!live.applied && !live.before && !live.event && !store.disabled)
             portal.update((s, t) => portal.fail(s, x.entry, t));
-          await restore(live);
+          if ((await restore(live)) === false) continue;
           setEffect(x.id, { restored: true });
         } else if (!live.applied && !store.disabled) {
           if (live.before) throw Error("Interrupted effect");
@@ -246,6 +267,31 @@ export function connectCivic(client, config, store) {
       .finally(() => {
         running = null;
       }));
+  let preparing;
+  function prepare() {
+    if (!client.isReady() || !guild() || store.disabled || env.TNB_SETUP_SHOP !== "1") return;
+    return (preparing ??= prepareShop(guild(), store.db, env)
+      .catch((e) => console.error("T&B 상점 설정", e.code || e.name))
+      .finally(() => {
+        preparing = null;
+      }));
+  }
+  client.once("clientReady", prepare);
+  client.on("voiceStateUpdate", (old, next) => {
+    if (next.guild?.id !== config.discordGuildId) return;
+    if (old.serverMute && next.channelId && !next.serverMute) {
+      portal.update((s, t) => {
+        for (const x of s.effects) {
+          if (x.key === "mute" && x.before?.serverMute === false && x.target === next.id && !x.restored) {
+            x.end ??= t;
+            x.restored = true;
+          }
+        }
+      });
+    }
+    if (old.channelId !== next.channelId) void flush();
+  });
+  setInterval(prepare, 60000).unref();
   setInterval(flush, 2000).unref();
   setInterval(() => {
     if (!store.disabled && client.isReady())
@@ -255,15 +301,43 @@ export function connectCivic(client, config, store) {
         console.error("음성 보상", e.name);
       }
   }, 60000).unref();
-  const view = (id) => ({
-    ...portal.view(id),
-    channels: channels.map((id) => ({ id, name: guild()?.channels.cache.get(id)?.name || id })),
-    announcements: !!comm(),
-  });
+  const blocked = (key, source) =>
+    !client.isReady() || !guild()
+      ? "봇 연결을 기다리고 있습니다."
+      : shopBlock(key, guild(), env, channels, source);
+  const view = (id) => {
+    const data = portal.view(id);
+    return {
+      ...data,
+      catalog: data.catalog.map((p) => ({ ...p, blocked: blocked(p.key) })),
+      channels: channels.map((id) => ({ id, name: guild()?.channels.cache.get(id)?.name || id })),
+      announcements: !!comm(),
+    };
+  };
   async function run(id, input) {
     check(!store.disabled);
     const b = { ...input, audience: undefined };
+    if (["buy", "use"].includes(b.action)) {
+      const reason = blocked(b.key, b.action === "use" ? state(id) : undefined);
+      check(!reason, reason);
+    }
     if (b.action === "use") {
+      if (["kick", "move", "mute", "cell", "exile"].includes(b.key)) {
+        check(
+          channels.includes(state(id)) && state(id) === state(b.target),
+          "같은 이벤트 음성방에 입장하세요.",
+        );
+        if (b.key === "mute")
+          check(
+            guild().voiceStates.cache.get(b.target)?.serverMute === false,
+            "이미 서버 음소거 상태입니다. 기존 제재는 변경하지 않습니다.",
+          );
+        if (b.key === "move")
+          check(
+            channels.includes(b.channel) && state(id) !== b.channel,
+            "현재 방과 다른 이벤트 음성방을 선택하세요.",
+          );
+      }
       if (meeting.includes(b.key)) {
         const src = state(id);
         check(channels.includes(src), "이벤트 전용 채널에 먼저 입장하세요.");
@@ -272,30 +346,13 @@ export function connectCivic(client, config, store) {
           .filter((v) => v.channelId === src)
           .map((v) => v.id);
       }
-      if (
-        [
-          "address",
-          "impeach",
-          "meeting",
-          "bill",
-          "early",
-          "veto",
-          "retrial",
-          "forgive",
-          "pardon",
-          "martial",
-          "hearing",
-          "solo",
-          "speech",
-          "filibuster",
-        ].includes(b.key)
-      )
-        check(comm()?.isTextBased(), "공지 채널 설정이 필요합니다.");
       check(client.isReady(), "봇 연결이 필요합니다.");
     }
     portal.execute(id, b);
     if (running) await running;
     await flush();
+    if (b.action === "use" && portal.load().log.find((x) => x.requestId === b.requestId)?.failed)
+      check(false, "Discord 실행에 실패해 결제를 취소했습니다.");
     return view(id);
   }
   store.civicApi = { view, run };
@@ -445,8 +502,11 @@ function commands(client, config, store, url) {
         ),
       ];
       if (name === "상점") {
-        const products = v.catalog.filter((x) => x.group !== "기간제직책" && x.key !== "lift");
-        for (const [i, part] of [products.slice(0, 23), products.slice(23)].entries())
+        const products = v.catalog.filter((x) => x.group !== "기간제직책" && x.key !== "lift" && !x.blocked);
+        lines.push("봇 권한과 채널 설정이 준비된 상품만 표시합니다.");
+        for (const [i, part] of [products.slice(0, 23), products.slice(23)]
+          .filter((part) => part.length)
+          .entries())
           components.push(
             new ActionRowBuilder().addComponents(
               new StringSelectMenuBuilder()

@@ -66,6 +66,7 @@ function Product({ p, wallet, v, send, name, remain, label }) {
       </div>
       <h3 className="text-lg font-extrabold">{p.name}</h3>
       <p>{p.description}</p>
+      {p.blocked && <p className="text-sm font-semibold text-amber-900">판매 대기 · {p.blocked}</p>}
       <small className="block">
         대상 ·{" "}
         {targets.includes(k)
@@ -145,7 +146,7 @@ function Product({ p, wallet, v, send, name, remain, label }) {
           <p className="my-3 text-sm">
             직책 혜택, 보관함 순으로 사용합니다. 남은 이용권이 없으면 표시 가격으로 결제합니다.
           </p>
-          <button className="primary" disabled={p.ready > v.now}>
+          <button className="primary" disabled={!!p.blocked || p.ready > v.now}>
             {p.ready > v.now ? remain(p.ready) : "사용 신청"}
           </button>
         </form>
@@ -153,7 +154,7 @@ function Product({ p, wallet, v, send, name, remain, label }) {
       {k !== "lift" && (
         <button
           type="button"
-          disabled={p.quantity >= p.limit}
+          disabled={!!p.blocked || p.quantity >= p.limit}
           onClick={() => send({ ...data, action: "buy" })}
         >
           보관함에 구매
@@ -333,7 +334,16 @@ export default function Civic({ tab, wallet, name, refresh }) {
       <p className="text-sm">
         음성 활동 1시간당 20 TBC · 한국 시간 하루 최대 100 TBC. 이벤트 참여와 해제는 무료입니다.
       </p>
-      {!v.channels.length && <p>이벤트 전용 채널 미설정 · 음성 효과 사용 불가</p>}
+      {v.channels.length ? (
+        <p className="text-sm">
+          참여 음성방 · {v.channels.map((c) => c.name).join(" / ")}
+          <br />
+          강제 퇴근은 음성 연결만 종료합니다. 묵언수행은 서버 마이크를 끕니다. 공격과 발언 제한은 동의한
+          멤버에게만 적용됩니다.
+        </p>
+      ) : (
+        <p>이벤트 전용 채널 미설정 · 음성 효과 사용 불가</p>
+      )}
       {!v.announcements && <p>공식 공지 채널 미설정 · 공고가 필요한 안건은 사용할 수 없습니다.</p>}
       {msg && (
         <p role="status" className="sticky top-24 z-10 bg-sky-100 rounded-xl p-4">

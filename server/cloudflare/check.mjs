@@ -40,7 +40,7 @@ async function discord(req) {
         name: "test",
         owner_id: a,
         member_count: 3,
-        roles: [],
+        roles: [{ id: guild, name: "@everyone", permissions: "1049600", position: 0 }],
         emojis: [],
         channels: ["555555555555555555", "666666666666666666"].map((id, i) => ({
           type: 2,
@@ -128,6 +128,8 @@ const mf = new Miniflare({
         VOICE_BOOTSTRAP: history,
         DISCORD_BOT_TOKEN: "test",
         TNB_BOT_LOGIN: "1",
+        TNB_EVENT_CHANNELS: "555555555555555555,666666666666666666",
+        TNB_SETUP_SHOP: "1",
         TREASURY_ADMIN_IDS: a,
         DISCORD_GUILD_ID: guild,
         DISCORD_CLIENT_ID: bot,
@@ -240,7 +242,9 @@ try {
     1100,
   );
   assert.ok(commands.includes("내기"));
-  assert.ok((await json("treasury/civic", first)).channels);
+  const shop = await json("treasury/civic", first);
+  assert.equal(shop.channels.length, 2);
+  assert.match(shop.catalog.find((p) => p.key === "mute").blocked, /음소거/);
   const voice = async (channel_id, name) => {
     send("VOICE_STATE_UPDATE", {
       guild_id: guild,

@@ -45,6 +45,7 @@ function finish(s, e, t) {
   if (next && !e.abort)
     s.events.push({
       ...next,
+      entry: next.entry ?? e.entry ?? e.id,
       id: randomUUID(),
       members: e.members,
       channel: e.channel,
@@ -289,7 +290,19 @@ export function civic({ db, move, admins, clock }) {
     }
     if (b.action === "configure") {
       check(admin && p);
-      const max = { exile: 300, martial: 300, hearing: 300, speech: 300, filibuster: 300 }[k] || 31536000;
+      const max =
+        {
+          mute: 300,
+          solo: 300,
+          extend: 300,
+          order: 300,
+          rebut: 300,
+          exile: 300,
+          martial: 300,
+          hearing: 300,
+          speech: 300,
+          filibuster: 300,
+        }[k] || 31536000;
       s.settings[k] = {
         price: k === "lift" ? 0 : num(b.price, roles.includes(k) ? 1 : 0, 1000000),
         seconds: num(b.seconds, p.seconds ? 1 : 0, max),
@@ -370,7 +383,15 @@ export function civic({ db, move, admins, clock }) {
     }
     check(b.action === "use" && !(s.cool[id + k] > t), "재사용 대기 중입니다.");
     const payment = pay(s, id, p, t, true);
-    const entry = { id: randomUUID(), actor: id, key: k, at: t, target: null, payment };
+    const entry = {
+      id: randomUUID(),
+      requestId: b.requestId,
+      actor: id,
+      key: k,
+      at: t,
+      target: null,
+      payment,
+    };
     const until = p.seconds ? t + p.seconds * 1000 : null;
     const effect = (key, to, extra = {}) => {
       check(!active(s, to, [key]), "이미 적용 중입니다.");
@@ -551,13 +572,12 @@ export function civic({ db, move, admins, clock }) {
         floor: id,
       };
       s.events.push(e);
-      if (["solo", "speech", "filibuster"].includes(k))
-        for (const m of members.filter((m) => m !== id)) effect("mute", m, { event: e.id, remote: true });
       notice(
         s,
         k === "martial" ? "계엄 포고문" : "국회의사당",
         n[id] + " · " + e.title + " · 종료 <t:" + Math.floor(until / 1000) + ":R>",
         t,
+        entry.id,
       );
     } else if (k === "extend") {
       check(event?.key === "solo" && event.actor === id && !event.extended);
@@ -566,7 +586,14 @@ export function civic({ db, move, admins, clock }) {
       for (const x of s.effects.filter((x) => x.event === event.id && !x.end)) x.until = event.until;
     } else if (["order", "rebut"].includes(k)) {
       check(event && event.actor !== id && !event.queue.some((x) => x.actor === id));
-      event.queue.unshift({ actor: id, key: k, seconds: p.seconds, title: p.name, floor: id });
+      event.queue.unshift({
+        actor: id,
+        key: k,
+        seconds: p.seconds,
+        title: p.name,
+        floor: id,
+        entry: entry.id,
+      });
     } else if (["lawyer", "witness"].includes(k)) {
       member();
       check(event?.key === "hearing" && event.members.includes(target));
@@ -610,7 +637,33 @@ export function civic({ db, move, admins, clock }) {
     s.log.push(entry);
   }
 
-  const tick = () => update(advance);
+  function syncFloor(s, t) {
+    for (const e of s.events.filter((e) => !e.end)) {
+      if (e.lastFloor === e.floor) continue;
+      e.lastFloor = e.floor;
+      for (const x of s.effects) if (x.event === e.id && x.target === e.floor) stop(x, t);
+      for (const target of e.members) {
+        if (target === e.floor || !s.consent.includes(target) || active(s, target, ["mute"])) continue;
+        s.effects.push({
+          id: randomUUID(),
+          actor: e.actor,
+          target,
+          key: "mute",
+          at: t,
+          until: e.until,
+          entry: e.entry ?? e.id,
+          event: e.id,
+          source: e.channel,
+          remote: true,
+        });
+      }
+    }
+  }
+  const tick = () =>
+    update((s, t) => {
+      advance(s, t);
+      syncFloor(s, t);
+    });
   const execute = (id, b) =>
     update((s, t) => {
       advance(s, t);
@@ -626,6 +679,7 @@ export function civic({ db, move, admins, clock }) {
       db.prepare("INSERT INTO civic_requests VALUES(?,?,?)").run(token, id, digest);
       seen(id);
       act(s, t, id, b);
+      syncFloor(s, t);
     });
   function view(id) {
     tick();
@@ -655,7 +709,7 @@ export function civic({ db, move, admins, clock }) {
       ),
       log: s.log
         .slice(admin || inspector ? 0 : -100)
-        .map(({ payment, ...x }) => x)
+        .map(({ payment, requestId, ...x }) => x)
         .reverse(),
       requests: s.requests.filter((x) => admin || x.actor === id || (inspector && x.key === "audit")),
       polls: s.polls.map(({ cast, voters, ...p }) => ({

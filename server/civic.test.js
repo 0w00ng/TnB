@@ -167,7 +167,8 @@ test("봇 재연결 시 저장한 닉네임 복구, 운영자 변경 보존, 실
     },
   };
   const guild = {
-    members: { fetch: async () => m },
+    members: { fetch: async () => m, me: { permissions: { has: () => true } } },
+    roles: { cache: new Map() },
     channels: { cache: new Map() },
     voiceStates: { cache: new Map() },
   };
@@ -191,7 +192,278 @@ test("봇 재연결 시 저장한 닉네임 복구, 운영자 변경 보존, 실
   await send(a, "nick", { target: b, content: "임시" });
   m.nickname = "운영자 지정";
   tick(day);
-  await send(a, "kick", { target: b });
+  await assert.rejects(send(a, "kick", { target: b }), /음성방/);
   assert.equal(free(a), 400);
   assert.equal(m.nickname, "운영자 지정");
+});
+
+test("음성 강퇴는 연결만 종료하고, 서버 음소거는 만료 시 복구하며 기존 제재는 보존", async (t) => {
+  const { store, consent, tick, free } = setup(t);
+  consent(a);
+  consent(b);
+  const events = [];
+  let allowed = false;
+  const voice = {
+    channelId: c,
+    serverMute: false,
+    async setMute(value) {
+      this.serverMute = value;
+      events.push(value);
+    },
+    async disconnect() {
+      events.push("disconnect");
+      this.channelId = null;
+    },
+  };
+  const guild = {
+    members: { me: { permissions: { has: () => false } }, fetch: async () => ({ voice }) },
+    channels: {
+      cache: new Map([
+        [c, { id: c, type: 2, name: "회의실", permissionsFor: () => ({ has: () => allowed }) }],
+      ]),
+    },
+    voiceStates: {
+      cache: new Map([
+        [a, { channelId: c }],
+        [b, voice],
+      ]),
+    },
+  };
+  const client = { isReady: () => true, guilds: { cache: new Map([["g", guild]]) }, on() {}, once() {} };
+  connectCivic(
+    client,
+    { discordGuildId: "g", origin: "https://example.org", bindings: { TNB_EVENT_CHANNELS: c } },
+    store,
+  );
+  const send = (action, key) =>
+    store.civicApi.run(a, {
+      action,
+      key,
+      price: catalog.find((x) => x.key === key)?.price,
+      requestId: randomUUID(),
+      target: b,
+    });
+  await assert.rejects(send("buy", "mute"), /음소거/);
+  await assert.rejects(send("use", "kick"), /이동/);
+  assert.equal(free(a), 1000);
+  allowed = true;
+  await send("use", "mute");
+  assert.deepEqual(events, [true]);
+  tick(31000);
+  await send("attendance");
+  assert.deepEqual(events, [true, false]);
+  tick(121000);
+  await send("use", "mute");
+  voice.channelId = null;
+  tick(31000);
+  await send("buy", "shield");
+  assert.equal(voice.serverMute, true);
+  voice.channelId = c;
+  await send("buy", "shield");
+  assert.equal(voice.serverMute, false);
+  assert.deepEqual(events, [true, false, true, false]);
+  tick(121000);
+  voice.serverMute = true;
+  const before = free(a);
+  await assert.rejects(send("use", "mute"), /기존 제재/);
+  assert.equal(free(a), before);
+  assert.equal(voice.serverMute, true);
+  tick(121000);
+  await send("use", "kick");
+  assert.deepEqual(events, [true, false, true, false, "disconnect"]);
+});
+test("청문회 소명, 질의, 반론 대기열에서 동의한 청중만 제한하고 발언자는 복구", (t) => {
+  const { p, consent, use, tick, run } = setup(t);
+  [a, b, c].forEach(consent);
+  const muted = () =>
+    p
+      .view(a)
+      .effects.filter((x) => x.key === "mute")
+      .map((x) => x.target)
+      .sort();
+  use(a, "hearing", { channel: "event", audience: [a, b, c, d], title: "확인", content: "의견", target: b });
+  assert.deepEqual(muted(), [b, c]);
+  tick(61000);
+  assert.deepEqual(muted(), [a, c]);
+  tick(80000);
+  assert.deepEqual(muted(), [b, c]);
+  use(c, "rebut");
+  run(a, "end");
+  assert.deepEqual(muted(), [a, b]);
+  run(e, "panic");
+  assert.deepEqual(muted(), []);
+});
+test("역할·채널을 한 번만 생성하고 권한을 받은 뒤 나머지 시설을 구성", async (t) => {
+  const { store } = setup(t);
+  const { prepareShop } = await import("./src/discordShop.js");
+  const { Collection } = await import("discord.js");
+  let allowed = false;
+  const createManager = () => {
+    const cache = new Collection();
+    return {
+      cache,
+      create: async (opts) => {
+        const resource = { ...opts, id: randomUUID(), editable: true, permissions: { bitfield: 0n } };
+        cache.set(resource.id, resource);
+        return resource;
+      },
+    };
+  };
+  const guild = {
+    id: a,
+    members: { me: { id: b, permissions: { has: (perm) => perm === "ManageRoles" || allowed } } },
+    roles: createManager(),
+    channels: createManager(),
+  };
+  const env = { TNB_SETUP_SHOP: "1" };
+  await prepareShop(guild, store.db, env);
+  assert.equal(guild.roles.cache.size, 2);
+  assert.equal(guild.channels.cache.size, 0);
+  allowed = true;
+  await prepareShop(guild, store.db, env);
+  const restored = { TNB_SETUP_SHOP: "1" };
+  await prepareShop(guild, store.db, restored);
+  assert.deepEqual(restored, env);
+  assert.equal(guild.roles.cache.size, 2);
+  assert.equal(guild.channels.cache.size, 5);
+  assert.equal(guild.channels.cache.get(env.TNB_VIP_CHANNEL).permissionOverwrites[2].id, env.TNB_VIP_ROLE);
+});
+test("독방·유배 복귀, 강제 전보·채널 작명, 역할·집무실 만료와 출입 통제", async (t) => {
+  const { store, consent, tick, run, free } = setup(t);
+  consent(a);
+  consent(b);
+  const channels = new Map(),
+    roles = new Map(),
+    members = new Map(),
+    states = new Map();
+  const room = (id, type = 2, parentId) => {
+    const rules = new Map();
+    const ch = {
+      id,
+      type,
+      name: id,
+      parentId,
+      permissionsFor: () => ({ has: () => true }),
+      permissionOverwrites: {
+        cache: rules,
+        edit: async (m) => rules.set(m.id, true),
+        delete: async (m) => rules.delete(m.id),
+      },
+      setName: async (name) => {
+        ch.name = name;
+      },
+      setUserLimit: async (n) => {
+        ch.limit = n;
+      },
+      delete: async () => channels.delete(id),
+    };
+    channels.set(id, ch);
+    return ch;
+  };
+  room(c);
+  room(d);
+  room("cell");
+  room("exile");
+  room("category", 4);
+  const role = (id, name) => {
+    const r = {
+      id,
+      name,
+      editable: true,
+      permissions: { bitfield: 0n },
+      delete: async () => roles.delete(id),
+    };
+    roles.set(id, r);
+    return r;
+  };
+  role("vip", "VIP");
+  role("demote", "좌천");
+  for (const id of [a, b]) {
+    const cache = new Map();
+    const voice = {
+      id,
+      channelId: c,
+      async setChannel(dest) {
+        this.channelId = dest.id;
+      },
+    };
+    states.set(id, voice);
+    members.set(id, {
+      id,
+      voice,
+      displayName: id,
+      roles: { cache, add: async (r) => cache.set(r.id, r), remove: async (key) => cache.delete(key) },
+    });
+  }
+  const guild = {
+    id: "g",
+    members: { me: { permissions: { has: () => true } }, fetch: async (id) => members.get(id.user || id) },
+    channels: { cache: channels, create: async (settings) => room("private", 2, settings.parent) },
+    roles: { cache: roles, create: async (settings) => role(settings.name, settings.name) },
+    voiceStates: { cache: states },
+  };
+  const client = {
+    isReady: () => true,
+    user: { id: "bot" },
+    guilds: { cache: new Map([["g", guild]]) },
+    on() {},
+    once() {},
+  };
+  connectCivic(
+    client,
+    {
+      discordGuildId: "g",
+      origin: "https://example.org",
+      bindings: {
+        TNB_EVENT_CHANNELS: [c, d].join(","),
+        TNB_CELL_CHANNEL: "cell",
+        TNB_EXILE_CHANNEL: "exile",
+        TNB_OFFICE_CATEGORY: "category",
+        TNB_VIP_ROLE: "vip",
+        TNB_DEMOTE_ROLE: "demote",
+      },
+    },
+    store,
+  );
+  const send = async (key, extra = {}) => {
+    const product = catalog.find((p) => p.key === key);
+    run(e, "configure", key, { price: 1, seconds: product.seconds, cooldown: 0, limit: 10, delay: 1 });
+    return store.civicApi.run(a, { action: "use", requestId: randomUUID(), key, price: 1, ...extra });
+  };
+  await send("cell", { target: b });
+  assert.equal(states.get(b).channelId, "cell");
+  tick(61000);
+  await assert.rejects(send("exile", { target: b }), /같은 이벤트/);
+  await send("office");
+  assert.equal(states.get(b).channelId, c);
+  await send("exile", { target: b });
+  assert.equal(states.get(b).channelId, "exile");
+  await send("door", { target: b });
+  assert.ok(channels.get("private").permissionOverwrites.cache.has(b));
+  await send("door", { target: b });
+  assert.equal(channels.get("private").permissionOverwrites.cache.has(b), false);
+  tick(301000);
+  await send("limit", { content: "4" });
+  assert.equal(channels.get("private").limit, 4);
+  assert.equal(states.get(b).channelId, c);
+  await send("move", { target: b, channel: d });
+  assert.equal(states.get(b).channelId, d);
+  await send("rename", { content: "회의" });
+  assert.equal(channels.get(c).name, "회의");
+  await send("vip");
+  assert.ok(members.get(a).roles.cache.has("vip"));
+  tick(2000);
+  await send("demote", { target: b });
+  assert.ok(members.get(b).roles.cache.has("demote"));
+  await send("color", { content: "#123456" });
+  await send("title", { content: "테스트" });
+  assert.equal(roles.size, 4);
+  tick(31 * day);
+  await send("shield");
+  assert.ok(!channels.has("private"));
+  assert.equal(channels.get(c).name, c);
+  assert.equal(roles.size, 2);
+  assert.equal(members.get(a).roles.cache.has("vip"), false);
+  assert.equal(members.get(b).roles.cache.has("demote"), false);
+  assert.equal(free(a), 987);
 });
