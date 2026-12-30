@@ -25,7 +25,7 @@ const ids = (value) =>
     .filter((x) => /^\d{16,20}$/.test(x));
 export function connectCivic(client, config, store) {
   const portal = store.portal,
-    env = process.env;
+    env = config.bindings ?? process.env;
   const channels = ids(env.TNB_EVENT_CHANNELS);
   const guild = () => client.guilds.cache.get(config.discordGuildId);
   const room = (id) => {

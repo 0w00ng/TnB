@@ -128,6 +128,7 @@ const mf = new Miniflare({
         VOICE_BOOTSTRAP: history,
         DISCORD_BOT_TOKEN: "test",
         TNB_BOT_LOGIN: "1",
+        TREASURY_ADMIN_IDS: a,
         DISCORD_GUILD_ID: guild,
         DISCORD_CLIENT_ID: bot,
         DISCORD_CLIENT_SECRET: "test",
@@ -198,6 +199,8 @@ try {
   await act(second, "submit", { ranks: { [a]: 1, [b]: 2 } });
   await act(first, "confirm");
   assert.equal((await wallet(first)).free, 1100);
+  assert.equal((await wallet(first)).admin, true);
+  assert.equal((await wallet(second)).admin, false);
   assert.equal((await wallet(second)).free, 900);
   console.log("OAuth, membership, concurrent duplicate settlement OK");
   for (let i = 0; i < 100 && commands.length < 28; i++) await wait(50);

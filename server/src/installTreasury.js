@@ -5,24 +5,25 @@ import { treasuryBot } from "./treasuryBot.js";
 import { connectCivic } from "./civicDiscord.js";
 
 export function installTreasury(app, client, config) {
-  const origin = process.env.TREASURY_ORIGIN;
-  const clientId = process.env.DISCORD_CLIENT_ID;
-  const clientSecret = process.env.DISCORD_CLIENT_SECRET;
+  const env = config.bindings ?? process.env;
+  const origin = env.TREASURY_ORIGIN;
+  const clientId = env.DISCORD_CLIENT_ID;
+  const clientSecret = env.DISCORD_CLIENT_SECRET;
   const unavailable = (_req, res) => res.status(503).json({ error: "작성기 전용 모드입니다." });
-  const botLogin = process.env.TNB_BOT_LOGIN === "1";
+  const botLogin = env.TNB_BOT_LOGIN === "1";
   if (!origin || (!botLogin && (!clientId || !clientSecret))) return app.use("/api/treasury", unavailable);
   try {
     if (new URL(origin).origin !== origin || !/^(https:\/\/|http:\/\/localhost:)/.test(origin))
       throw new Error("Invalid TREASURY_ORIGIN");
     const settings = { ...config, origin, clientId, clientSecret, botLogin };
-    const admins = (process.env.TREASURY_ADMIN_IDS || "")
+    const admins = (env.TREASURY_ADMIN_IDS || "")
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
     if (admins.some((id) => !/^\d{16,20}$/.test(id))) throw new Error("Invalid TREASURY_ADMIN_IDS");
     const available = [...admins];
     const store = treasury(
-      config.storage || process.env.TREASURY_DB_PATH || config.sqliteDbPath + ".treasury.sqlite",
+      config.storage || env.TREASURY_DB_PATH || config.sqliteDbPath + ".treasury.sqlite",
       available,
     );
     let running = false;

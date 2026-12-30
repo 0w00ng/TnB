@@ -153,7 +153,7 @@ Wrangler가 미인증이면 server에서 다음 명령으로 연결한다.
 
 - 최초 배포 후 Cloudflare 대시보드의 tnb-treasury 설정에서 DISCORD_BOT_TOKEN, DISCORD_GUILD_ID, TREASURY_ORIGIN을 비밀값으로 등록한다. TREASURY_ORIGIN은 기존 Vercel 운영 주소이며 마지막에 /를 붙이지 않는다. SQLite 파일 경로는 사용하지 않는다.
 - TNB_BOT_LOGIN=1이면 T&B 서버에서 /로그인 후 본인만 보는 코드를 웹에 입력한다. 3분 이내 1회만 가능하다. 재발급하면 직전 코드는 만료된다. OAuth를 병행하려면 DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET과 위의 콜백 주소를 등록한다. 로그인 코드를 채팅이나 URL로 보내지 않는다.
-- TREASURY_ADMIN_IDS는 승인된 운영자 Discord ID를 쉼표로 구분한다. 이벤트 채널·역할·공지 설정은 server/.env.example의 TNB_ 항목을 참고한다. 운영자·이벤트 설정은 승인 후 등록한다.
+- TREASURY_ADMIN_IDS는 승인된 운영자 Discord ID를 쉼표로 구분한 문자열이다. 한 명만 등록할 때도 운영 설정처럼 ID 뒤에 쉼표를 붙여 긴 숫자를 문자열로 유지한다. 변경 후 지갑을 새로고침하고 관리자 탭과 권한 상점의 가격 설정을 확인한다. 이벤트 채널·역할·공지 설정은 server/.env.example의 TNB_ 항목을 참고한다.
 - 기존 단일 서버의 소규모 음성 기록은 server에서 아래처럼 직접 전송한다. 종료된 기록과 별칭만 읽는다. 길드가 일치해야 하며 같은 입장 기록과 기존 별칭은 덮어쓰지 않는다. 원본은 별도 보관한다. 검증 후 VOICE_BOOTSTRAP을 제거해도 SQLite 기록은 유지된다.
 
 ```powershell

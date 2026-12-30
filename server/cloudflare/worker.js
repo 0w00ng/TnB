@@ -28,6 +28,7 @@ export class Portal extends DurableObject {
       discordGuildId: env.DISCORD_GUILD_ID,
       allowedOrigins: [env.TREASURY_ORIGIN].filter(Boolean),
       storage: ctx.storage,
+      bindings: env,
       timezone: "Asia/Seoul",
       minStatDurationSeconds: 60,
     };
