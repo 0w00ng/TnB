@@ -293,7 +293,7 @@ test("OAuth state, 세션 발급과 로그아웃, 봇 참여와 웹 지갑 연�
     close: Date.now() + 60000,
     due: Date.now() + 120000,
   });
-  const config = { origin: "http://localhost:5173", discordGuildId: f, clientId: a };
+  const config = { origin: "http://localhost:5173", discordGuildId: f, clientId: a, clientSecret: randomUUID() };
   const user = { id: b, username: "테스터" };
   const network = globalThis.fetch;
   t.mock.method(globalThis, "fetch", async (url, options) => {

@@ -516,7 +516,7 @@ export default function Treasury() {
   const [busy, lock] = useState(false);
   const [status, notify] = useState("인증 상태를 확인하고 있습니다.");
   const [error, warn] = useState("");
-  const [login, allow] = useState(false);
+  const [login, allow] = useState(null);
   async function refresh() {
     try {
       set(await request("/wallet"));
@@ -524,7 +524,7 @@ export default function Treasury() {
       allow(false);
     } catch (e) {
       set(null);
-      allow(e.status === 401 || e.status === 403);
+      allow(e.status === 401 || e.status === 403 ? await request("/methods").catch(() => null) : null);
       notify(
         params().get("auth") === "failed"
           ? "디스코드 인증에 실패했습니다. 서버 가입 상태를 확인하세요."
@@ -620,7 +620,7 @@ export default function Treasury() {
             </button>
           </div>
         ) : (
-          login && (
+          login?.oauth && (
             <a
               className="primary"
               href={base + "/login" + (selected ? "?contract=" + encodeURIComponent(selected) : "")}
@@ -631,6 +631,46 @@ export default function Treasury() {
         )}
       </div>
       {status && <p className="mb-5">{status}</p>}
+      {login?.bot && !wallet && (
+        <form
+          className="paper mb-5"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            if (busy) return;
+            const code = new FormData(event.currentTarget).get("code").trim();
+            event.currentTarget.reset();
+            lock(true);
+            try {
+              await request("/code", { code });
+              await refresh();
+            } catch (e) {
+              notify(e.status ? e.message : "연결을 확인하고 다시 시도하세요.");
+            } finally {
+              lock(false);
+            }
+          }}
+        >
+          <h2>Discord 로그인</h2>
+          <p className="my-3">
+            T&B 서버에서 <strong>/로그인</strong>을 입력하고 본인에게만 보이는 코드를 3분 안에 붙여넣으세요.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <input
+              className="min-w-0 flex-1"
+              aria-label="일회용 로그인 코드"
+              name="code"
+              type="password"
+              placeholder="일회용 로그인 코드"
+              autoComplete="one-time-code"
+              required
+              maxLength={64}
+            />
+            <button className="primary" disabled={busy}>
+              로그인
+            </button>
+          </div>
+        </form>
+      )}
       {!wallet && (
         <div className="paper mb-5">
           <h2>멤버 전용 사내 포털</h2>

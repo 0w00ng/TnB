@@ -6,7 +6,7 @@ import path from "node:path";
 let db;
 
 export function initializeDatabase(dbPath) {
-  const directory = path.dirname(path.resolve(dbPath));
+  const directory = typeof dbPath === "string" && path.dirname(path.resolve(dbPath));
 
   if (directory && directory !== ".") {
     fs.mkdirSync(directory, { recursive: true });
@@ -75,8 +75,8 @@ export function interruptActiveSessions(nowIso = dayjs().toISOString()) {
       joined_at, left_at, duration_seconds, interrupted, created_at
     )
     VALUES (
-      @guild_id, @user_id, @username, @channel_id, @channel_name,
-      @joined_at, @left_at, @duration_seconds, 1, @created_at
+      ?, ?, ?, ?, ?,
+      ?, ?, ?, 1, ?
     )
   `);
 
@@ -88,12 +88,10 @@ export function interruptActiveSessions(nowIso = dayjs().toISOString()) {
         dayjs(nowIso).diff(dayjs(session.joined_at), "second"),
       );
 
-      insert.run({
-        ...session,
-        left_at: nowIso,
-        duration_seconds: durationSeconds,
-        created_at: nowIso,
-      });
+      insert.run(
+        session.guild_id, session.user_id, session.username, session.channel_id,
+        session.channel_name, session.joined_at, nowIso, durationSeconds, nowIso,
+      );
     }
 
     clear.run();

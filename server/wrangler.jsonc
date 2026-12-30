@@ -1,0 +1,16 @@
+{
+  "name": "tnb-treasury",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-06-01",
+  "compatibility_flags": ["nodejs_compat", "enable_nodejs_http_server_modules"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": { "bindings": [{ "name": "PORTAL", "class_name": "Portal" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Portal"] }],
+  "triggers": { "crons": ["* * * * *"] },
+  "alias": {
+    "better-sqlite3": "./cloudflare/sql.js",
+    "undici": "./cloudflare/web.js",
+    "ws": "./cloudflare/web.js",
+  },
+}

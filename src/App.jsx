@@ -600,11 +600,24 @@ function DiscordPage({ path }) {
   }
 
   useEffect(() => {
-    load();
-    const timer = setInterval(load,10000);
-    const source = new EventSource(getVoiceLedgerEventUrl());
-    source.addEventListener("voice-ledger-update",load);
-    return () => { clearInterval(timer); source.close(); };
+    let source;
+    const sync = () => {
+      source?.close();
+      if (document.hidden) return;
+      load();
+      source = new EventSource(getVoiceLedgerEventUrl());
+      source.addEventListener("voice-ledger-update", load);
+    };
+    sync();
+    const timer = setInterval(() => {
+      if (!document.hidden) load();
+    }, 60000);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      clearInterval(timer);
+      source?.close();
+      document.removeEventListener("visibilitychange", sync);
+    };
   }, [range]);
 
   const cards = [

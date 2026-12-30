@@ -127,3 +127,39 @@ foreach ($file in "index.html","package.json","package-lock.json","vite.config.j
 node node_modules/vite/bin/vite.js build $target
 if ($LASTEXITCODE -eq 0) { npx vercel deploy --cwd $target --prod }
 ```
+
+## Cloudflare 무료 운영
+
+웹은 기존 Vercel 프로젝트를 사용한다. 백엔드는 server/wrangler.jsonc의 tnb-treasury Worker와 Portal Durable Object 한 개로 운영한다. 이름 tnb와 마이그레이션 태그 v1을 유지한다. Discord Gateway, 음성 통계, 계약, 지갑, 사내 정치가 이 객체의 SQLite를 공유한다. 같은 봇 토큰을 사용하는 로컬 서버나 Railway 인스턴스를 동시에 켜지 않는다.
+
+Node.js 24에서 저장소 루트 기준으로 실행한다.
+
+```powershell
+npm.cmd --prefix server ci
+npm.cmd --prefix server test
+npm.cmd --prefix server run test:cloudflare
+npm.cmd run build
+Set-Location server
+.\node_modules\.bin\wrangler.cmd whoami
+npm.cmd run deploy:cloudflare
+Set-Location ..
+```
+
+Wrangler가 미인증이면 server에서 다음 명령으로 연결한다.
+
+```powershell
+.\node_modules\.bin\wrangler.cmd login --scopes account:read user:read workers_scripts:write
+```
+
+- 최초 배포 후 Cloudflare 대시보드의 tnb-treasury 설정에서 DISCORD_BOT_TOKEN, DISCORD_GUILD_ID, TREASURY_ORIGIN을 비밀값으로 등록한다. TREASURY_ORIGIN은 기존 Vercel 운영 주소이며 마지막에 /를 붙이지 않는다. SQLite 파일 경로는 사용하지 않는다.
+- TNB_BOT_LOGIN=1이면 T&B 서버에서 /로그인 후 본인만 보는 코드를 웹에 입력한다. 3분 이내 1회만 가능하다. 재발급하면 직전 코드는 만료된다. OAuth를 병행하려면 DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET과 위의 콜백 주소를 등록한다. 로그인 코드를 채팅이나 URL로 보내지 않는다.
+- TREASURY_ADMIN_IDS는 승인된 운영자 Discord ID를 쉼표로 구분한다. 이벤트 채널·역할·공지 설정은 server/.env.example의 TNB_ 항목을 참고한다. 운영자·이벤트 설정은 승인 후 등록한다.
+- 기존 단일 서버의 소규모 음성 기록은 server에서 아래처럼 직접 전송한다. 종료된 기록과 별칭만 읽는다. 길드가 일치해야 하며 같은 입장 기록과 기존 별칭은 덮어쓰지 않는다. 원본은 별도 보관한다. 검증 후 VOICE_BOOTSTRAP을 제거해도 SQLite 기록은 유지된다.
+
+```powershell
+node cloudflare/voiceSnapshot.mjs $voiceDbPath | .\node_modules\.bin\wrangler.cmd secret put VOICE_BOOTSTRAP
+```
+
+- Vercel production의 TREASURY_BACKEND_ORIGIN 및 VITE_VOICE_LEDGER_API_URL을 동일한 Worker HTTPS 주소로 설정한 뒤 위 운영 폴더에서 다시 배포한다. 봇 토큰은 Vercel 또는 프론트에 넣지 않는다.
+- /api/health에서 discord와 treasury를 확인한다. 음성 업데이트는 SSE를 사용하고 화면이 보일 때 1분마다 갱신한다. Worker가 재시작되면 진행 중이던 음성 기록은 중단으로 처리하고 현재 채널 상태로 새 기록을 시작한다. 1분 간격 예약 작업이 봇 연결을 확인한다. 무료 할당량 초과나 Discord 장애가 발생하면 기록 공백이 생길 수 있다.
+- test:cloudflare는 외부 Discord 요청을 격리한 workerd 통합 테스트다. 운영 지갑 검증에는 동의한 별도 계정이 필요하다. 장애 시 Worker 버전을 복구하되 기존 Portal 바인딩과 SQLite를 삭제하지 않는다.

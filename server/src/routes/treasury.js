@@ -29,6 +29,15 @@ export async function guildMember(config, id) {
   return { id, name: m.nick || m.user.global_name || m.user.username };
 }
 
+export function issueLoginCode(db, member) {
+  const code = randomBytes(18).toString("base64url");
+  db.transaction(() => {
+    db.prepare("DELETE FROM sessions WHERE member=? AND token LIKE 'code:%'").run(member);
+    db.prepare("INSERT INTO sessions VALUES(?,?,?)").run("code:" + hash(code), member, Date.now() + 180000);
+  })();
+  return code;
+}
+
 export function treasuryRouter(store, config, verify = guildMember) {
   const router = express.Router();
   const { origin, clientId, clientSecret } = config;
@@ -40,12 +49,36 @@ export function treasuryRouter(store, config, verify = guildMember) {
     path: "/api/treasury",
   };
   const { db } = store;
+  function session(res, member) {
+    store.register(member);
+    const sid = random();
+    const ttl = 12 * 3600000;
+    db.prepare("INSERT INTO sessions VALUES(?,?,?)").run(hash(sid), member.id, Date.now() + ttl);
+    res.cookie("treasury", sid, { ...options, maxAge: ttl });
+  }
   router.use((_req, res, next) => {
     res.set("Cache-Control", "private, no-store");
     next();
   });
   router.get("/archive", (_req, res) => res.json(store.archive()));
+  router.get("/methods", (_req, res) =>
+    res.json({ bot: !!config.botLogin, oauth: !!(clientId && clientSecret) }),
+  );
+  if (config.botLogin) {
+    router.post("/code", express.json({ limit: "1kb" }), async (req, res) => {
+      check(req.headers.origin === origin && req.is("application/json"));
+      const code = req.body?.code;
+      check(typeof code === "string" && /^[\w-]{24}$/.test(code), "로그인 코드를 확인하세요.");
+      const row = db
+        .prepare("DELETE FROM sessions WHERE token=? AND expires>? RETURNING member")
+        .get("code:" + hash(code), Date.now());
+      check(row, "코드가 만료되었거나 이미 사용됐습니다. /로그인으로 다시 발급받으세요.");
+      session(res, await verify(config, row.member));
+      res.json({ ok: true });
+    });
+  }
   router.get("/login", (req, res) => {
+    check(clientId && clientSecret, "디스코드에서 /로그인을 사용하세요.");
     const state = random();
     const contract = /^[a-f0-9-]{36}$/.test(req.query.contract) ? req.query.contract : "";
     res.cookie("oauth", state + "." + contract, { ...options, maxAge: 600000 });
@@ -64,7 +97,7 @@ export function treasuryRouter(store, config, verify = guildMember) {
     const [state, contract] = (cookie(req, "oauth") || "").split(".");
     res.clearCookie("oauth", options);
     try {
-      check(state && state === req.query.state && typeof req.query.code === "string");
+      check(clientId && clientSecret && state && state === req.query.state && typeof req.query.code === "string");
       const token = await discord("/oauth2/token", {
         method: "POST",
         body: new URLSearchParams({
@@ -78,11 +111,7 @@ export function treasuryRouter(store, config, verify = guildMember) {
       const user = await discord("/users/@me", {
         headers: { Authorization: "Bearer " + token.access_token },
       });
-      store.register(await verify(config, user.id));
-      const sid = random();
-      const ttl = 12 * 3600000;
-      db.prepare("INSERT INTO sessions VALUES(?,?,?)").run(hash(sid), user.id, Date.now() + ttl);
-      res.cookie("treasury", sid, { ...options, maxAge: ttl });
+      session(res, await verify(config, user.id));
       res.redirect("/systems/treasury" + (contract ? "?contract=" + encodeURIComponent(contract) : ""));
     } catch {
       res.redirect("/systems/treasury?auth=failed");

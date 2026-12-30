@@ -1,3 +1,4 @@
+import { setInterval } from "node:timers";
 import { treasury, TreasuryError } from "./treasury.js";
 import { treasuryRouter, guildMember } from "./routes/treasury.js";
 import { treasuryBot } from "./treasuryBot.js";
@@ -8,11 +9,12 @@ export function installTreasury(app, client, config) {
   const clientId = process.env.DISCORD_CLIENT_ID;
   const clientSecret = process.env.DISCORD_CLIENT_SECRET;
   const unavailable = (_req, res) => res.status(503).json({ error: "작성기 전용 모드입니다." });
-  if (!origin || !clientId || !clientSecret) return app.use("/api/treasury", unavailable);
+  const botLogin = process.env.TNB_BOT_LOGIN === "1";
+  if (!origin || (!botLogin && (!clientId || !clientSecret))) return app.use("/api/treasury", unavailable);
   try {
     if (new URL(origin).origin !== origin || !/^(https:\/\/|http:\/\/localhost:)/.test(origin))
       throw new Error("Invalid TREASURY_ORIGIN");
-    const settings = { ...config, origin, clientId, clientSecret };
+    const settings = { ...config, origin, clientId, clientSecret, botLogin };
     const admins = (process.env.TREASURY_ADMIN_IDS || "")
       .split(",")
       .map((s) => s.trim())
@@ -20,10 +22,11 @@ export function installTreasury(app, client, config) {
     if (admins.some((id) => !/^\d{16,20}$/.test(id))) throw new Error("Invalid TREASURY_ADMIN_IDS");
     const available = [...admins];
     const store = treasury(
-      process.env.TREASURY_DB_PATH || config.sqliteDbPath + ".treasury.sqlite",
+      config.storage || process.env.TREASURY_DB_PATH || config.sqliteDbPath + ".treasury.sqlite",
       available,
     );
     let running = false;
+    let lastAudit = Date.now();
     async function maintain() {
       if (running || store.disabled) return;
       running = true;
@@ -46,7 +49,11 @@ export function installTreasury(app, client, config) {
         running = false;
       }
       try {
-        store.audit();
+        // The initial audit runs in treasury(). Limit full scans on metered storage.
+        if (!config.storage || Date.now() - lastAudit >= 3600000) {
+          store.audit();
+          lastAudit = Date.now();
+        }
         store.sweep();
       } catch (e) {
         store.disabled = true;
@@ -61,6 +68,7 @@ export function installTreasury(app, client, config) {
       store.disabled ? unavailable(req, res) : router(req, res, next),
     );
     treasuryBot(client, settings, store);
+    return store;
   } catch (e) {
     console.error("Treasury disabled", e.message);
     app.use("/api/treasury", unavailable);

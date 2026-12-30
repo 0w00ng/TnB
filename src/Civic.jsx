@@ -224,11 +224,16 @@ export default function Civic({ tab, wallet, name, refresh }) {
             notify("포털 연결을 확인하세요.");
           }
         });
-    read();
-    const timer = setInterval(read, 12000),
+    const refreshVisible = () => {
+      if (!document.hidden) read();
+    };
+    refreshVisible();
+    document.addEventListener("visibilitychange", refreshVisible);
+    const timer = setInterval(refreshVisible, 12000),
       second = setInterval(() => time(Date.now()), 1000);
     return () => {
       alive = false;
+      document.removeEventListener("visibilitychange", refreshVisible);
       clearInterval(timer);
       clearInterval(second);
     };

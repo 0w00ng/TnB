@@ -1,5 +1,5 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from "discord.js";
-import { guildMember } from "./routes/treasury.js";
+import { guildMember, issueLoginCode } from "./routes/treasury.js";
 import { TreasuryError } from "./treasury.js";
 
 export function treasuryBot(client, config, store) {
@@ -7,6 +7,8 @@ export function treasuryBot(client, config, store) {
   client.once("clientReady", async () => {
     try {
       const guild = await client.guilds.fetch(config.discordGuildId);
+      if (config.botLogin)
+        await guild.commands.create({ name: "로그인", description: "T&B 웹사이트 일회용 로그인 코드 발급" });
       await guild.commands.create({ name: "내기", description: "내 지갑과 최근 모집 계약 확인 및 참여" });
     } catch {
       console.error("Treasury command registration failed");
@@ -15,11 +17,22 @@ export function treasuryBot(client, config, store) {
   client.on("interactionCreate", async (i) => {
     if (i.guildId !== config.discordGuildId) return;
     const button = i.isButton() && i.customId.startsWith("tnb:");
-    if (!button && !(i.isChatInputCommand() && i.commandName === "내기")) return;
+    const login = config.botLogin && i.isChatInputCommand() && i.commandName === "로그인";
+    if (!login && !button && !(i.isChatInputCommand() && i.commandName === "내기")) return;
     try {
       await i.deferReply({ flags: MessageFlags.Ephemeral });
       const member = await guildMember(config, i.user.id);
       if (store.disabled) return await i.editReply("원장 확인 중입니다. 잠시 후 다시 시도하세요.");
+      if (login) {
+        const code = issueLoginCode(store.db, member.id);
+        return await i.editReply(
+          "3분 안에 아래 사이트에 코드를 입력하세요. 다른 사람에게 공유하지 마세요.\n" +
+            url +
+            "\n`" +
+            code +
+            "`",
+        );
+      }
       store.register(member);
       if (button) {
         const [, id, version, role] = i.customId.split(":");
@@ -67,6 +80,7 @@ export function treasuryBot(client, config, store) {
         components,
       });
     } catch (e) {
+      if (!i.deferred) console.error("Discord reply failed", e.name, e.code);
       if (i.deferred)
         await i
           .editReply(e instanceof TreasuryError ? e.message : "인증 또는 계약 처리 실패")
