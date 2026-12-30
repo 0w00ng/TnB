@@ -54,6 +54,14 @@ git diff --check
 
 테스트는 메모리 DB와 임시 파일 DB를 사용한다. Discord 통신은 테스트에서만 대체한다. 운영 전 실제 서버에서 멤버 두 명과 독립 운영자 한 명으로 로그인, 재로그인, 탈퇴 차단, /내기 참여, 증빙 접근, 분쟁 해결을 확인한다. 음성 통계와 /archive도 확인한다. 봇 토큰이나 라이브 DB를 테스트에 넣지 않는다.
 
+## Northflank 무료 프로젝트와 Vercel
+
+1. Free 팀에서 GitHub의 0w00ng/TnB만 연결한다. 서비스와 볼륨 모두 무료 범위인지 생성 직전에 확인한다. 유료 전환이 필요하면 진행하지 않는다.
+2. 단일 인스턴스의 Combined service로 main을 선택한다. Dockerfile은 /server/Northflank.Dockerfile, build context는 /server, 공개 HTTP 포트는 4000, 상태 확인 경로는 /api/health다.
+3. 전용 영구 볼륨을 /data에 연결한다. 이미지 기본 경로는 /data/tnb/voice-ledger.sqlite 및 /data/tnb/treasury.sqlite다. 볼륨 없이 시작하지 않는다. 기존 Railway 데이터를 옮길 경우 백업을 먼저 확보하고 두 봇을 동시에 실행하지 않는다.
+4. 런타임 변수에 DISCORD_BOT_TOKEN, DISCORD_GUILD_ID, DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, TREASURY_ADMIN_IDS를 넣는다. TREASURY_ORIGIN과 ALLOWED_ORIGINS에는 실제 운영 프런트 주소를 설정한다. 비밀값을 빌드 변수에 넣지 않는다.
+5. Northflank 배포 후 /api/health와 /api/treasury/wallet의 비로그인 401 응답을 확인한다. 운영 Vercel 프로젝트의 TREASURY_BACKEND_ORIGIN과 VITE_VOICE_LEDGER_API_URL을 새 서비스 HTTPS 주소로 변경하고 프런트를 재배포한다.
+
 ## Railway와 Vercel 배포
 
 1. 기존 Railway 서비스의 server 루트와 npm start를 유지한다. /data에 영구 볼륨을 연결하고 인스턴스는 하나만 사용한다. 음성 DB와 계약 DB를 서로 다른 파일로 지정한다. 기존 DB를 먼저 백업한다. 운영 비밀값은 Railway 변수에 넣는다.

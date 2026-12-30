@@ -1,0 +1,7 @@
+*
+!src/
+!src/**
+!package.json
+!package-lock.json
+!*.test.js
+!northflank-start.sh
