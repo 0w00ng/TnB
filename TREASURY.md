@@ -101,3 +101,21 @@ git diff --check
 2. 채널명 변경·개인 방 생성에만 채널 관리, 닉네임 변경에만 별명 관리, 장식 역할에는 역할 관리가 필요하다. 봇을 운영진보다 아래, 대상 역할보다 위에 둔다. 관리자·서버 관리·추방·차단 권한은 이 기능에 필요하지 않다. 기존 봇의 다른 기능을 확인한 후 과도한 권한을 축소한다.
 3. 동의하지 않은 사용자와 일반 음성 채널을 제외하는지, 사전 적용된 운영 제재를 보존하는지, 참여 해제와 관리자 긴급 해제가 작동하는지 먼저 확인한다. 자리를 비운 멤버를 강제로 재접속하지 않는다. 이벤트 중 동일 권한을 사람이 덮어쓰면 변경 주체를 완전히 구별할 수 없으므로 이벤트 전용 역할과 채널을 일반 제재에 재사용하지 않는다.
 4. 운영자 로그인 후 출석, 입찰, 소액 내기부터 확인한다. 별개 Discord 계정 두 개가 스스로 동의하여 각 1 TBC를 예치하고 결과를 확인하면 단독 승자 +1, 패자 -1, 미결 예치 0이 되어야 한다. 확인 요청을 다시 전송했을 때 두 번째 지급이 없어야 한다.
+
+## 운영 사이트 기준
+
+- 운영 주소는 https://react-tailwind-css-1-tnb-trust.vercel.app 이다. Discord OAuth2 Redirects에 https://react-tailwind-css-1-tnb-trust.vercel.app/api/treasury/callback 을 등록하고 Railway의 TREASURY_ORIGIN은 해당 프런트 주소로 지정한다.
+- GitHub main에 자동 연결된 tn-b와 위 운영 프로젝트는 서로 다른 Vercel 프로젝트다. 운영 배포 시 Vercel 프로젝트명을 반드시 확인한다. 별도 프로젝트에 로그인 쿠키를 공유하지 않는다.
+- Git에는 사건기록 요약만 포함한다. 운영 화면에 기존 발췌문을 유지하려면 운영 빌드 폴더의 src/data/incidentLogs.local.json을 보존한다. 이 파일은 사건 ID별로 기존 공개 화면에 표시된 항목만 담는다. 원자료, .env, .sqlite, 로그 파일은 배포하지 않는다.
+- 이 PC의 운영 빌드 폴더는 _deploy_source/ivory 이다. 소스 변경 후 아래 명령을 프로젝트 루트에서 실행한다. Vercel CLI 인증이 필요하다.
+
+```powershell
+$target = "_deploy_source/ivory"
+if ((Get-Content "$target/.vercel/project.json" -Raw | ConvertFrom-Json).projectName -ne "react-tailwind-css-1-tnb-trust") { throw "Vercel 프로젝트 확인 필요" }
+if (-not (Test-Path "$target/src/data/incidentLogs.local.json")) { throw "기존 공개 기록 확인 필요" }
+foreach ($file in "index.html","package.json","package-lock.json","vite.config.js","vercel.json","api/treasury.js","public/tnb-logo.png","src/main.jsx","src/styles.css","src/App.jsx","src/Treasury.jsx","src/treasury.css","src/Civic.jsx","src/api/treasury.js","src/api/voiceLedgerApi.js","src/data/incidents.js") {
+  Copy-Item -LiteralPath $file -Destination "$target/$file"
+}
+node node_modules/vite/bin/vite.js build $target
+if ($LASTEXITCODE -eq 0) { npx vercel deploy --cwd $target --prod }
+```

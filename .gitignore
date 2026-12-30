@@ -14,3 +14,4 @@ data/raw/*.txt
 src/data/generated/parsedMessages.json
 _deploy_source/
 tnb-deploy-source.zip
+src/data/incidentLogs.local.json

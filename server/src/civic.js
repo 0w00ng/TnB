@@ -447,6 +447,7 @@ export function civic({ db, move, admins, clock }) {
       } else {
         check(incident.at + p.seconds * 1000 > t && !incident.revenged && incident.key !== "disband");
         incident.revenged = t;
+        entry.incident = incident.id;
         attack(incident.key, incident.actor);
       }
     } else if (["impeach", "meeting", "bill", "early", "veto", "retrial"].includes(k)) {
@@ -459,6 +460,7 @@ export function civic({ db, move, admins, clock }) {
             : poll.key === "hearing",
         );
         poll.repeated = true;
+        entry.revote = { id: poll.id, previous: poll.result };
         poll.result = "재투표";
       }
       const office =
@@ -672,6 +674,17 @@ export function civic({ db, move, admins, clock }) {
     if (x.payment.quota) s.spent[x.payment.quota]--;
     else move("mint", "burn", x.actor, "free", x.payment.paid, null, "실행 실패 환불", "system");
     delete s.cool[x.actor + x.key];
+    if (x.incident) {
+      const incident = s.log.find((y) => y.id === x.incident);
+      if (incident) delete incident.revenged;
+    }
+    if (x.revote) {
+      const original = s.polls.find((y) => y.id === x.revote.id);
+      if (original) {
+        original.result = x.revote.previous;
+        delete original.repeated;
+      }
+    }
     for (const y of s.effects.filter((y) => y.entry === entry)) stop(y, t);
     for (const y of s.events.filter((y) => y.id === entry)) {
       y.abort = true;

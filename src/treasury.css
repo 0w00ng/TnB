@@ -97,3 +97,7 @@
   text-align: left;
   opacity: 1;
 }
+.treasury button,.treasury a { border-color:#bdb4a7 }
+.treasury .text-amber-200,.treasury .text-stone-400 {color:#515c63}
+.treasury .ink button {border-color:#f4efe788}
+.treasury .paper {border:1px solid #ded8cc}

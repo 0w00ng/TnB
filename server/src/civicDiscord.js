@@ -180,16 +180,18 @@ export function connectCivic(client, config, store) {
   let running;
   async function work() {
     if (!client.isReady() || !guild()) return;
-    portal.tick();
+    if (!store.disabled) portal.tick();
     for (const x of portal.load().effects.filter((x) => x.remote && !x.restored)) {
       try {
         if (x.key === "mute" && x.applied && state(x.target) !== x.before.source)
           setEffect(x.id, { end: Date.now() });
         const live = pick(portal.load().effects, x.id);
         if (live.end) {
+          if (!live.applied && !live.before && !store.disabled)
+            portal.update((s, t) => portal.fail(s, x.entry, t));
           await restore(live);
           setEffect(x.id, { restored: true });
-        } else if (!live.applied) {
+        } else if (!live.applied && !store.disabled) {
           if (live.before) throw Error("Interrupted effect");
           await apply(live);
         }
@@ -198,6 +200,7 @@ export function connectCivic(client, config, store) {
         console.error("T&B 효과 처리", x.key, e.code || e.name);
       }
     }
+    if (store.disabled) return;
     for (const job of portal.load().jobs.filter((j) => !j.sent && !j.failed)) {
       try {
         const ch = comm();
@@ -268,11 +271,29 @@ export function connectCivic(client, config, store) {
           .filter((v) => v.channelId === src)
           .map((v) => v.id);
       }
-      if (["address", "impeach", "meeting", "bill", "early", "veto", "retrial"].includes(b.key))
+      if (
+        [
+          "address",
+          "impeach",
+          "meeting",
+          "bill",
+          "early",
+          "veto",
+          "retrial",
+          "forgive",
+          "pardon",
+          "martial",
+          "hearing",
+          "solo",
+          "speech",
+          "filibuster",
+        ].includes(b.key)
+      )
         check(comm()?.isTextBased(), "공지 채널 설정이 필요합니다.");
       check(client.isReady(), "봇 연결이 필요합니다.");
     }
     portal.execute(id, b);
+    if (running) await running;
     await flush();
     return view(id);
   }
@@ -360,8 +381,11 @@ function commands(client, config, store, url) {
         [type, ref, index] = custom.split(":");
       const opt = (k) => i.options?.get(k)?.value;
       const field = (k) => (i.isModalSubmit() ? i.fields.getTextInputValue(k) : null);
-      const value = i.values?.[0] || opt("상품") || field("직책") || lookup[name];
+      const [selected, quoted] = (i.values?.[0] || "").split(":");
+      const value = selected || opt("상품") || field("직책") || lookup[name];
       const p = v.catalog.find((x) => x.key === value || x.name === value);
+      if (ref === "buy")
+        check(p && Number(quoted) === p.price, "가격이 바뀌었습니다. /상점에서 다시 선택하세요.");
       const data = {
         requestId: i.id,
         key: p?.key,
@@ -427,7 +451,12 @@ function commands(client, config, store, url) {
               new StringSelectMenuBuilder()
                 .setCustomId("civic:buy:" + i)
                 .setPlaceholder("선택 즉시 구매 · " + (i + 1))
-                .addOptions(part.map((x) => ({ label: x.name + " · " + x.price + " TBC", value: x.key }))),
+                .addOptions(
+                  part.map((x) => ({
+                    label: x.name + " · " + x.price + " TBC",
+                    value: x.key + ":" + x.price,
+                  })),
+                ),
             ),
           );
       }
