@@ -89,6 +89,14 @@ git diff --check
 - 첫 시작 시 기존 `civic_state` JSON을 `civic_backup_v1`에 보관하고 사용 기록, 효과, 공지 작업, 투표, 이벤트, 직책, 입찰을 별도 테이블로 이관한다. 건수 및 원장 검산에 실패하면 이관을 롤백한다. 성공 시 본문에 version 2를 기록한다. Durable Object의 마이그레이션 태그는 변경하지 않는다.
 - `civic_backup_v1`에는 이관 시점의 사내 정치 데이터만 들어 있다. 구버전 서버로 되돌릴 때는 신규 거래를 먼저 확인하고 코드와 DB가 일치하는 시점으로 복원한다. 구버전 코드를 이관된 DB에 직접 연결하지 않는다.
 
+## 내 프로필, 시즌, 알림과 운영 대시보드
+
+- 로그인 후 내기·계약의 내 프로필에서 최근 30일 총자산, 게임 전적, 직책, 업적과 최근 지갑 활동을 확인한다. 자산은 한국 날짜별로 사용 가능액과 예치액을 합산한다. 오늘은 조회 시점 기준이다. 게임 내기에서 단독 1위는 승리, 공동 1위는 별도 집계하며 반환한 내기는 제외한다. 음성 시간은 보상 인정 시간이다.
+- 시즌은 매월 1일 한국 시간 0시에 시작한다. 출석 10점, 음성 보상 1시간당 20점(하루 최대 100점)으로 기존 보상 일자를 기준으로 합산한다. 지연된 음성 보상은 해당 월에 반영된다. 공동 순위 다음은 동점자 수만큼 건너뛴다. 지난 시즌의 모든 1위를 명예의 전당에 표시한다. 시즌과 업적은 TBC를 추가 지급하거나 초기화하지 않는다.
+- 알림은 기능 적용 후 발생한 계약 제안·마감·결과 확인·분쟁·정산, 직책 낙찰, 투표 시작과 종료를 대상으로 한다. 웹에서 알림을 열면 해당 항목으로 이동한다. 모두 읽음은 조회한 시점까지의 알림만 처리한다. 읽음 상태는 member_notices에 회원별로 보관한다. 새 알림은 탭 조회 또는 새로고침 시 반영된다.
+- 관리자 탭은 순소각(총소각에서 실행 실패 환불을 제외), 유통량, 예치액, Discord 공지·복구 대기 및 누적 실패를 표시한다. 유통량은 누적 발행에서 순소각을 뺀 값이다. 검산 시 사용 가능액과 계약·경매 예치액의 합과 비교한다.
+- 지갑 조회 범위에 profile, season, notifications를 추가했다. POST /api/treasury/notifications/read는 세션 소유자의 알림만 처리한다. 서버를 먼저 배포한 후 웹을 갱신한다.
+
 ## 권한 상점과 사내 정치
 
 서버 시작 시 기존 원장과 같은 SQLite에 civic_state, civic_requests, civic_rewards, civic_active 테이블을 추가한다. 테스트 계정이나 구매 이력은 넣지 않는다. 자동 보상은 지갑 등록자만 대상으로 하며 음성 DB의 완료 및 진행 중인 세션을 한국 날짜별로 합쳐 중복 구간을 제외한다. 매분 오늘과 전날을 재계산하므로 장기 중단 시 이전 기간은 별도 검산한다. 출석은 하루 10, 음성은 한 시간당 20, 하루 최대 100 TBC다. 구매와 낙찰은 소각 계정에 기록한다.
@@ -130,7 +138,7 @@ git diff --check
 $target = "_deploy_source/ivory"
 if ((Get-Content "$target/.vercel/project.json" -Raw | ConvertFrom-Json).projectName -ne "react-tailwind-css-1-tnb-trust") { throw "Vercel 프로젝트 확인 필요" }
 if (-not (Test-Path "$target/src/data/incidentLogs.local.json")) { throw "기존 공개 기록 확인 필요" }
-foreach ($file in "index.html","package.json","package-lock.json","vite.config.js","vercel.json","api/treasury.js","public/tnb-logo.png","src/main.jsx","src/styles.css","src/App.jsx","src/Treasury.jsx","src/treasury.css","src/Civic.jsx","src/CivicShop.jsx","src/VoiceChart.jsx","src/WalletLists.jsx","src/contractUtils.js","src/useVoiceLedger.js","src/useWallet.js","src/api/treasury.js","src/api/voiceLedgerApi.js","src/data/incidents.js") {
+foreach ($file in "index.html","package.json","package-lock.json","vite.config.js","vercel.json","api/treasury.js","public/tnb-logo.png","src/main.jsx","src/styles.css","src/App.jsx","src/Treasury.jsx","src/treasury.css","src/Civic.jsx","src/CivicShop.jsx","src/Profile.jsx","src/Season.jsx","src/Inbox.jsx","src/Operations.jsx","src/VoiceChart.jsx","src/WalletLists.jsx","src/contractUtils.js","src/useVoiceLedger.js","src/useWallet.js","src/api/treasury.js","src/api/voiceLedgerApi.js","src/data/incidents.js") {
   Copy-Item -LiteralPath $file -Destination "$target/$file"
 }
 node node_modules/vite/bin/vite.js build $target

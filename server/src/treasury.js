@@ -1,3 +1,4 @@
+import { notifications } from "./notifications.js";
 import { readWallet, memberBalances } from "./wallet.js";
 import Database from "better-sqlite3";
 import { civic } from "./civic.js";
@@ -63,14 +64,16 @@ export function treasury(path, admins = [], clock = Date.now, initial = 1000) {
     if (!amount) return;
     integer(amount, 1, Number.MAX_SAFE_INTEGER);
     const tx = randomUUID();
+    const at = clock();
     const insert = db.prepare(
       "INSERT INTO ledger(tx,account,bucket,delta,balance,contract,reason,actor,at) VALUES(?,?,?,?,?,?,?,?,?)",
     );
     const left = balance(from, source) - amount;
     check(from === "mint" || left >= 0, "사용 가능한 잔액이 부족합니다.");
-    insert.run(tx, from, source, -amount, left, contract, reason, actor, clock());
-    insert.run(tx, to, target, amount, balance(to, target) + amount, contract, reason, actor, clock());
+    insert.run(tx, from, source, -amount, left, contract, reason, actor, at);
+    insert.run(tx, to, target, amount, balance(to, target) + amount, contract, reason, actor, at);
   }
+  const inbox = notifications(db, clock);
   let portal;
   const register = db.transaction(({ id, name }) => {
     check(/^\d{16,20}$/.test(id));
@@ -84,7 +87,7 @@ export function treasury(path, admins = [], clock = Date.now, initial = 1000) {
     check(row, "계약을 찾을 수 없습니다.");
     return decode(row);
   }
-  function save(c) {
+  function save(c, previous) {
     if (c.units.length) {
       c.state = c.units.some(active) ? "running" : "done";
       if (c.state === "done" && !c.finished) {
@@ -96,6 +99,7 @@ export function treasury(path, admins = [], clock = Date.now, initial = 1000) {
     db.prepare(
       "INSERT INTO contracts VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state, body=excluded.body",
     ).run(c.id, c.state, JSON.stringify(c));
+    inbox.contract(c, previous);
   }
   function create(id, b) {
     check(["bet", "hire", "direct", "promise", "physical"].includes(b.kind));
@@ -301,7 +305,7 @@ export function treasury(path, admins = [], clock = Date.now, initial = 1000) {
         )
           settle(c, u, true, "system");
       }
-      if (row.body !== JSON.stringify(c)) save(c);
+      if (row.body !== JSON.stringify(c)) save(c, decode(row));
     }
   }).immediate;
   const commit = db.transaction((id, b) => {
@@ -316,6 +320,7 @@ export function treasury(path, admins = [], clock = Date.now, initial = 1000) {
     }
     check(db.prepare("SELECT id FROM members WHERE id=?").get(id));
     const c = b.action === "create" ? create(id, b) : find(line(b.id, 36));
+    const previous = { state: c.state, units: c.units.map((u) => ({ state: u.state })) };
     if (b.action === "create") join(c, id, "payer");
     else if (b.action === "correct") {
       check(admins.includes(id) && !participant(c, id) && c.state === "done");
@@ -332,7 +337,7 @@ export function treasury(path, admins = [], clock = Date.now, initial = 1000) {
       check(c.version === b.version, "계약이 변경됐습니다. 새로고침 후 다시 확인하세요.");
       action(c, id, b);
     }
-    save(c);
+    save(c, previous);
     db.prepare("INSERT INTO requests VALUES(?,?,?)").run(key, digest, c.id);
     return c.id;
   }).immediate;
@@ -369,7 +374,10 @@ export function treasury(path, admins = [], clock = Date.now, initial = 1000) {
   }
   function wallet(id, options) {
     sweep();
-    return readWallet(db, id, admins.includes(id), visible, options);
+    const data = readWallet(db, id, admins.includes(id), visible, options, clock());
+    if (options?.scope === "notifications") Object.assign(data, inbox.list(id, options.before));
+    if (options?.scope && options.scope !== "bot") data.unread = inbox.unread(id);
+    return data;
   }
   function evidence(id, key, index) {
     sweep();
@@ -420,12 +428,12 @@ export function treasury(path, admins = [], clock = Date.now, initial = 1000) {
   }
   try {
     db.transaction(() => {
-      portal = civic({ db, move, admins, clock });
+      portal = civic({ db, move, admins, clock, inbox });
       audit();
     }).immediate();
   } catch (error) {
     db.close?.();
     throw error;
   }
-  return { db, register, execute, wallet, sweep, archive, evidence, audit, portal };
+  return { db, register, execute, wallet, sweep, archive, evidence, audit, portal, inbox };
 }

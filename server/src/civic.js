@@ -1,3 +1,4 @@
+import { activityRates } from "./activity.js";
 import { civicStore } from "./civicStore.js";
 import { randomUUID, createHash } from "node:crypto";
 import { catalog } from "./catalog.js";
@@ -89,7 +90,7 @@ function decide(s, p, t) {
     t,
   );
 }
-export function civic({ db, move, admins, clock }) {
+export function civic({ db, move, admins, clock, inbox }) {
   db.exec(`
  CREATE TABLE IF NOT EXISTS civic_state(id INTEGER PRIMARY KEY CHECK(id=1),body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS civic_requests(id TEXT PRIMARY KEY,actor TEXT,digest TEXT);
@@ -130,13 +131,13 @@ export function civic({ db, move, admins, clock }) {
       .prepare("SELECT member FROM civic_active WHERE seen>=?")
       .all(t - 30 * day)
       .map((x) => x.member);
-  function reward(id, kind, d, n, amount) {
+  function reward(id, kind, d, n) {
     const prior =
       db.prepare("SELECT units FROM civic_rewards WHERE member=? AND day=? AND kind=?").get(id, d, kind)
         ?.units || 0;
     if (n <= prior) return false;
     db.prepare("INSERT OR REPLACE INTO civic_rewards VALUES(?,?,?,?)").run(id, d, kind, n);
-    move("mint", "issue", id, "free", (n - prior) * amount, null, kind, "system");
+    move("mint", "issue", id, "free", (n - prior) * activityRates[kind], null, kind, "system");
     return true;
   }
   const voice = db.transaction((source, guild) => {
@@ -162,13 +163,17 @@ export function civic({ db, move, admins, clock }) {
       }
       for (const [id, a] of totals)
         if (db.prepare("SELECT 1 FROM members WHERE id=?").get(id))
-          reward(id, "음성 활동", i, Math.min(5, Math.floor(a.ms / 3600000)), 20);
+          reward(id, "음성 활동", i, Math.min(5, Math.floor(a.ms / 3600000)));
     }
   }).immediate;
   function release(b) {
     if (b.id) move(b.id, "auction", b.id, "free", b.amount, null, "입찰 반환", "system");
     b.id = null;
     b.amount = 0;
+  }
+  function openPoll(s, poll) {
+    s.polls.push(poll);
+    inbox.send(poll.voters, "poll/" + poll.id, "poll", "새 투표", poll.title, poll.id);
   }
   function advance(s, t) {
     for (const x of [...s.positions, ...s.effects]) if (!x.end && x.until && x.until <= t) stop(x, t);
@@ -183,7 +188,7 @@ export function civic({ db, move, admins, clock }) {
         e.phase = f < 0.2 ? "사건 설명" : f < 0.45 ? "대상자 소명" : f < 0.75 ? "질의응답" : "최종 투표";
         if (!(e.floorUntil > t)) e.floor = f >= 0.2 && f < 0.45 ? e.target : e.actor;
         if (f >= 0.75 && !s.polls.some((x) => x.id === e.id))
-          s.polls.push(
+          openPoll(s,
             makePoll(
               {
                 id: e.id,
@@ -199,7 +204,11 @@ export function civic({ db, move, admins, clock }) {
           );
       }
     }
-    for (const p of s.polls) if (!p.result && p.until <= t) decide(s, p, t);
+    for (const p of s.polls) {
+      if (p.result || p.until > t) continue;
+      decide(s, p, t);
+      inbox.send([...p.voters, p.actor], "result/" + p.id, "poll", "투표 종료 · " + p.result, p.title, p.id);
+    }
     for (const p of snapshot(s).filter((x) => roles.includes(x.key))) {
       const b = s.bids.find((x) => x.key === p.key);
       if (!b) {
@@ -217,7 +226,9 @@ export function civic({ db, move, admins, clock }) {
         else {
           move(b.id, "auction", "mint", "burn", b.amount, null, "직책 낙찰 소각", b.id);
           const until = t + p.seconds * 1000;
-          s.positions.push({ id: b.id, key: b.key, term: randomUUID(), start: t, until, amount: b.amount });
+          const term = randomUUID();
+          inbox.send([b.id], "office/" + term, "office", "직책 낙찰", p.name + " · " + b.amount + " TBC", p.key);
+          s.positions.push({ id: b.id, key: b.key, term, start: t, until, amount: b.amount });
           notice(s, "인사위원회 · 임명장", names()[b.id] + " 님을 " + p.name + " 직책에 임명합니다.", t);
           Object.assign(b, { id: null, amount: 0, until });
           continue;
@@ -261,7 +272,7 @@ export function civic({ db, move, admins, clock }) {
     const poll = lookup(s, "polls", b.ref),
       event = s.events.find((x) => !x.end && x.members.includes(id));
     if (b.action === "attendance")
-      return check(reward(id, "출석", date(t), 1, 10), "오늘은 이미 출석했습니다.");
+      return check(reward(id, "출석", date(t), 1), "오늘은 이미 출석했습니다.");
     if (b.action === "consent" || b.action === "panic") {
       const all = b.action === "panic";
       if (all) check(admin);
@@ -521,7 +532,7 @@ export function civic({ db, move, admins, clock }) {
         voters,
         options,
       );
-      s.polls.push(proposal);
+      openPoll(s, proposal);
       notice(
         s,
         "국회 공고 · " + p.name,
@@ -731,7 +742,10 @@ export function civic({ db, move, admins, clock }) {
       stop(y, t);
     }
     const poll = lookup(s, "polls", entry);
-    if (poll && !poll.result) poll.result = "공고 실패";
+    if (poll && !poll.result) {
+      poll.result = "공고 실패";
+      db.prepare("DELETE FROM member_notices WHERE event=?").run("poll/" + poll.id);
+    }
   }
   function audit(balances) {
     const { bids } = load();

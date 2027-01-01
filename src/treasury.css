@@ -101,3 +101,30 @@
 .treasury .text-amber-200,.treasury .text-stone-400 {color:#515c63}
 .treasury .ink button {border-color:#f4efe788}
 .treasury .paper {border:1px solid #ded8cc}
+
+.treasury [data-notice="true"] {
+  outline: 3px solid #c68726;
+  outline-offset: 3px;
+}
+.treasury .ink .text-amber-200 { color: #ffe3a6; }
+.treasury .ink select { color: #faf7ef; }
+
+@media (max-width: 639px) {
+  .treasury-actions, .treasury-tabs {
+    display: grid;
+    width: 100%;
+    gap: 0.35rem;
+  }
+  .treasury-actions { grid-template-columns: 1.35fr 1fr 1fr 1fr; }
+  .treasury-tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .treasury :is(.treasury-actions, .treasury-tabs) button {
+    min-height: 42px;
+    padding: 0.4rem 0.1rem;
+    font-size: 0.8rem;
+    letter-spacing: -0.03em;
+  }
+}
+@media (max-width: 359px) {
+  .treasury-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .treasury-actions svg { display: none; }
+}

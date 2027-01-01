@@ -1,5 +1,8 @@
 import { useEffect, useState, useRef } from "react";
 import Civic from "./Civic";
+import Profile from "./Profile";
+import Season from "./Season";
+import Inbox from "./Inbox";
 import { request, base } from "./api/treasury";
 import "./treasury.css";
 import { types, states, date, money, member, roleName, link, summary, canSubmit, canConfirm } from "./contractUtils";
@@ -466,17 +469,25 @@ function Detail({ c, wallet, send, name, back }) {
 }
 
 const params = () => new URLSearchParams(location.search);
+const destinations = { civic: "사내 정치", profile: "내 프로필", season: "시즌", alerts: "알림" };
 export default function Treasury() {
-  const [tab, select] = useState(params().get("tab") === "civic" ? "사내 정치" : "홈");
+  const [tab, select] = useState(() => {
+    const key = params().get("tab");
+    return Object.hasOwn(destinations, key) ? destinations[key] : "홈";
+  });
+  const [focus, highlight] = useState(null);
   const [selected, open] = useState(params().get("contract"));
   const [busy, lock] = useState(false);
   const [error, warn] = useState("");
-  const { wallet, ready, login, status, notify, refresh, loading } = useWallet(tab, selected);
-  function navigate(next, key = null) {
+  const { wallet, ready, login, status, notify, refresh, loading, readNotice } = useWallet(tab, selected);
+  function navigate(next, key = null, ref = null) {
+    highlight(ref);
     select(next);
     open(key);
     warn("");
-    history.replaceState(null, "", location.pathname + (key ? "?contract=" + key : ""));
+    const target = Object.keys(destinations).find((k) => destinations[k] === next);
+    const query = key ? "?contract=" + encodeURIComponent(key) : target ? "?tab=" + target : "";
+    history.replaceState(null, "", location.pathname + query);
     window.scrollTo(0, 0);
   }
   async function send(data) {
@@ -497,7 +508,8 @@ export default function Treasury() {
       lock(false);
     }
   }
-  const name = (id) => wallet.ranking.find((m) => m.id === id)?.name + " · " + id.slice(-4);
+  const names = new Map(wallet?.ranking.map((m) => [m.id, m.name]));
+  const name = (id) => (names.get(id) || "멤버") + " · " + id.slice(-4);
   const detail = wallet?.contracts.find((c) => c.id === selected);
   return (
     <main className="treasury mx-auto max-w-6xl px-4 py-8 md:py-12">
@@ -508,7 +520,14 @@ export default function Treasury() {
           <h1 className="mt-1 text-3xl font-black md:text-4xl">내기·계약</h1>
         </div>
         {wallet ? (
-          <div className="flex flex-wrap gap-2">
+          <div className="treasury-actions flex flex-wrap gap-2">
+            <button className="inline-flex items-center justify-center gap-1.5" aria-pressed={tab === "알림" && !selected} onClick={() => navigate("알림")}>
+              <svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" fill="none" aria-hidden="true">
+                <path d="M18 9a6 6 0 0 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8ZM10 20q2 3 4 0" />
+              </svg>
+              알림
+              {wallet.unread > 0 && <span className="rounded-full bg-rose-700 px-2 py-0.5 text-xs text-white">{wallet.unread > 99 ? "99+" : wallet.unread}</span>}
+            </button>
             <button className="primary" onClick={() => navigate("새 글")}>
               ＋ 새 글
             </button>
@@ -597,8 +616,8 @@ export default function Treasury() {
       <fieldset disabled={busy} className="min-w-0 space-y-5">
         {wallet && (
           <>
-            <div className="ink flex flex-wrap items-center justify-between gap-3">
-              <b>{name(wallet.id)}</b>
+            <div className="ink flex flex-wrap items-center justify-between gap-2 text-sm sm:text-base">
+              <b className="w-full sm:w-auto">{name(wallet.id)}</b>
               <span>
                 사용 가능 <b>{money(wallet.free)}</b>
               </span>
@@ -606,13 +625,15 @@ export default function Treasury() {
                 예치 중 <b>{money(wallet.held)}</b>
               </span>
             </div>
-            <nav className="flex flex-wrap gap-2">
+            <nav aria-label="내기·계약 메뉴" className="treasury-tabs flex flex-wrap gap-2">
               {[
                 "홈",
                 "모집 중",
                 "내 계약",
                 "내 지갑",
+                "내 프로필",
                 "자산 랭킹",
+                "시즌",
                 "권한 상점",
                 "사내 정치",
                 ...(wallet.admin ? ["관리자"] : []),
@@ -635,8 +656,13 @@ export default function Treasury() {
               )
             ) : (
               <>
-                {["권한 상점", "사내 정치"].includes(tab) && <Civic {...{ tab, wallet, refresh, name }} />}
-                <WalletLists {...{ wallet, tab, name, navigate, refresh, loading }} />
+                {["권한 상점", "사내 정치"].includes(tab) && <Civic {...{ tab, wallet, refresh, name, focus }} />}
+                {tab === "내 프로필" && <Profile {...{ wallet, name, navigate }} />}
+                {tab === "시즌" && <Season {...{ wallet, name, navigate }} />}
+                {tab === "알림" && <Inbox {...{ wallet, readNotice, navigate, loading, refresh }} />}
+                {["홈", "모집 중", "내 계약", "내 지갑", "자산 랭킹", "관리자"].includes(tab) && (
+                  <WalletLists {...{ wallet, tab, name, navigate, refresh, loading }} />
+                )}
               </>
             )}
           </>

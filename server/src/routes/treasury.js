@@ -137,10 +137,15 @@ export function treasuryRouter(store, config, verify = guildMember) {
   router.use(express.json({ limit: "1500kb" }));
   router.get("/civic", (req, res) => res.json(store.civicApi.view(req.member)));
   router.post("/civic", async (req, res) => res.json(await store.civicApi.run(req.member, req.body)));
+  router.post("/notifications/read", (req, res) => {
+    const { seq, all = false } = req.body || {};
+    check(Number.isSafeInteger(seq) && seq > 0 && typeof all === "boolean");
+    res.json(store.inbox.read(req.member, seq, all));
+  });
   router.get("/wallet", (req, res) => {
     const { scope, before, contract } = req.query;
     if (scope !== undefined)
-      check(["home", "open", "mine", "admin", "history", "ranking", "detail", "summary"].includes(scope));
+      check(["home", "open", "mine", "admin", "history", "ranking", "detail", "summary", "profile", "season", "notifications"].includes(scope));
     if (before !== undefined)
       check(typeof before === "string" && /^\d+$/.test(before) && Number.isSafeInteger(+before) && +before > 0);
     if (scope === "detail") check(typeof contract === "string" && contract.length <= 36);

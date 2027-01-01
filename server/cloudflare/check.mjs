@@ -204,12 +204,19 @@ try {
   assert.equal((await wallet(first)).admin, true);
   assert.equal((await wallet(second)).admin, false);
   assert.equal((await wallet(second)).free, 900);
-  for (const scope of ["home", "open", "history", "summary", "admin", "ranking", "mine", "detail"]) {
+  for (const scope of ["home", "open", "history", "summary", "admin", "ranking", "mine", "detail", "season", "profile", "notifications"]) {
     const page = await json("treasury/wallet?scope=" + scope + "&contract=" + id, first);
     assert.equal(page.free, 1100);
     assert.equal(page.contracts.length, ["ranking", "mine", "detail"].includes(scope) ? 1 : 0);
   }
-  console.log("OAuth, membership, concurrent duplicate settlement and wallet pages OK");
+  const inbox = await json("treasury/wallet?scope=notifications", first);
+  assert.ok(inbox.unread > 0);
+  assert.equal((await json("treasury/notifications/read", first, { seq: inbox.notices[0].seq, all: true })).unread, 0);
+  assert.ok((await json("treasury/wallet?scope=notifications", second)).unread > 0);
+  assert.equal((await json("treasury/wallet?scope=profile", first)).profile.record.wins, 1);
+  assert.equal((await json("treasury/wallet?scope=admin", first)).operations.issued, 2000);
+  assert.equal((await json("treasury/wallet?scope=admin", second)).operations, undefined);
+  console.log("OAuth, membership, concurrent settlement, dashboard and notifications OK");
   for (let i = 0; i < 100 && commands.length < 28; i++) await wait(50);
   assert.ok((await json("health")).discord);
   assert.equal(new Set(commands).size, 28);

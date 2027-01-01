@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { request } from "./api/treasury";
 import { Product, Settings, date } from "./CivicShop";
 
-export default function Civic({ tab, wallet, name, refresh }) {
+export default function Civic({ tab, wallet, name, refresh, focus }) {
   const [v, set] = useState(null),
     [msg, notify] = useState(""),
     [busy, lock] = useState(false),
@@ -71,6 +71,10 @@ export default function Civic({ tab, wallet, name, refresh }) {
       lock(false);
     }
   }
+  const loaded = Boolean(v);
+  useEffect(() => {
+    if (loaded && focus) document.getElementById("civic-" + focus)?.scrollIntoView({ block: "center" });
+  }, [focus, loaded]);
   if (!v) return <p>{msg || "사내 포털에 접속 중입니다."}</p>;
   const label = (k) => v.catalog.find((x) => x.key === k)?.name || k;
   const remain = (t) => {
@@ -192,7 +196,7 @@ export default function Civic({ tab, wallet, name, refresh }) {
               const job = v.positions.find((x) => !x.end && x.key === b.key),
                 p = v.catalog.find((x) => x.key === b.key);
               return (
-                <article key={b.key} className="rounded-xl bg-white p-4 space-y-2">
+                <article key={b.key} id={"civic-" + b.key} data-notice={b.key === focus} className="rounded-xl bg-white p-4 space-y-2">
                   <b>
                     {p.name}　{job ? name(job.id) : "공석"}
                   </b>
@@ -259,7 +263,7 @@ export default function Civic({ tab, wallet, name, refresh }) {
           <h2>국회 공고 · 전자 투표</h2>
           {v.polls.length === 0 && <p>등록된 안건이 없습니다.</p>}
           {[...v.polls].reverse().map((x) => (
-            <article key={x.id} className="bg-white p-5 border-t-4 border-sky-900 space-y-3">
+            <article key={x.id} id={"civic-" + x.id} data-notice={x.id === focus} className="bg-white p-5 border-t-4 border-sky-900 space-y-3">
               <small>
                 국회 공고 제{x.id.slice(0, 8)}호 · {label(x.key)}
               </small>

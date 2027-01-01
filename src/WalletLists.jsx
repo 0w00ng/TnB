@@ -1,3 +1,4 @@
+import Operations from "./Operations";
 import { types, states, date, money, member, summary, needs } from "./contractUtils";
 
 export default function WalletLists({ wallet, tab, name, navigate, refresh, loading }) {
@@ -53,6 +54,7 @@ export default function WalletLists({ wallet, tab, name, navigate, refresh, load
       {tab === "내 계약" && rows(mine, "참여한 계약이 없습니다.")}
       {tab === "관리자" && wallet.stats && (
         <>
+          {wallet.operations && <Operations wallet={wallet} />}
           <section className="paper">
             <h2>누적 운영 현황</h2>
             <p>

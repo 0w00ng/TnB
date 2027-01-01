@@ -3,7 +3,7 @@ import { request } from "./api/treasury";
 
 const scopes = {
   홈: "home", "모집 중": "open", "내 계약": "mine", "내 지갑": "history",
-  "자산 랭킹": "ranking", 관리자: "admin",
+  "자산 랭킹": "ranking", 관리자: "admin", "내 프로필": "profile", 시즌: "season", 알림: "notifications",
 };
 
 export function useWallet(tab, selected) {
@@ -33,6 +33,7 @@ export function useWallet(tab, selected) {
             ...wallet,
             contracts: [...previous.wallet.contracts, ...wallet.contracts],
             history: [...previous.wallet.history, ...wallet.history],
+            notices: wallet.notices && [...previous.wallet.notices, ...wallet.notices],
           },
         };
       });
@@ -70,5 +71,14 @@ export function useWallet(tab, selected) {
       active.current = null;
     };
   }, [refresh]);
-  return { wallet: page?.wallet, ready: page?.path === path, login, status, notify, refresh, loading };
+  async function readNotice(seq, all) {
+    const { unread } = await request("/notifications/read", { seq, all });
+    setPage((previous) => {
+      if (previous?.path !== path || previous.wallet.id !== page.wallet.id) return previous;
+      const notices = previous.wallet.notices.map((x) =>
+        (all ? x.seq <= seq : x.seq === seq) ? { ...x, seen: 1 } : x);
+      return { path, wallet: { ...previous.wallet, notices, unread } };
+    });
+  }
+  return { wallet: page?.wallet, ready: page?.path === path, login, status, notify, refresh, loading, readNotice };
 }

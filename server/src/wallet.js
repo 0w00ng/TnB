@@ -1,3 +1,5 @@
+import { operations, profile, seasons } from "./activity.js";
+
 // Each subquery seeks the last entry via account_history without scanning past transactions.
 export function memberBalances(db) {
   const latest = (bucket) => `COALESCE((SELECT balance FROM ledger
@@ -9,8 +11,7 @@ export function memberBalances(db) {
   `).all();
 }
 
-function walletBalances(db, id) {
-  const balances = memberBalances(db);
+function walletBalances(balances, id) {
   const own = balances.find((m) => m.id === id);
   const ranking = balances.map(({ id, name, free, held, auction }) => ({ id, name, total: free + held + auction }))
     .sort((a, b) => b.total - a.total);
@@ -51,10 +52,23 @@ function attachPayments(db, contracts, id) {
 }
 
 // A missing scope preserves the original response for existing clients.
-export function readWallet(db, id, admin, visible, { scope, before, contract } = {}) {
+export function readWallet(db, id, admin, visible, { scope, before, contract } = {}, now = Date.now()) {
   const cursor = Number(before) || Number.MAX_SAFE_INTEGER;
-  const wallet = { id, admin, ...walletBalances(db, id), history: [], contracts: [] };
-  if (scope === "summary") return wallet;
+  const balances = memberBalances(db);
+  const wallet = { id, admin, ...walletBalances(balances, id), history: [], contracts: [] };
+  if (scope === "summary" || scope === "notifications") return wallet;
+  if (scope === "profile") {
+    wallet.profile = profile(db, id, now, wallet.free + wallet.held);
+    return wallet;
+  }
+  if (scope === "season") {
+    wallet.season = seasons(db, now);
+    return wallet;
+  }
+  if (admin && scope === "admin") {
+    const sum = (key) => balances.reduce((n, b) => n + b[key], 0);
+    wallet.operations = { ...operations(db), free: sum("free"), held: sum("held"), auction: sum("auction") };
+  }
   if (admin && (!scope || scope === "admin")) wallet.stats = stats(db);
   if (!scope || scope === "history") {
     const rows = db.prepare("SELECT * FROM ledger WHERE account=? AND seq<? ORDER BY seq DESC LIMIT ?")
