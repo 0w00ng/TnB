@@ -39,7 +39,7 @@ export function treasuryBot(client, config, store) {
         store.execute(member.id, { action: "join", id, version: Number(version), role, requestId: i.id });
         return await i.editReply("참여했습니다. " + url + "?contract=" + id);
       }
-      const w = store.wallet(member.id);
+      const w = store.wallet(member.id, { scope: "bot" });
       const components = [];
       for (const c of w.contracts
         .filter(

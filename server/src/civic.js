@@ -1,3 +1,4 @@
+import { civicStore } from "./civicStore.js";
 import { randomUUID, createHash } from "node:crypto";
 import { catalog } from "./catalog.js";
 import { check } from "./treasury.js";
@@ -115,15 +116,7 @@ export function civic({ db, move, admins, clock }) {
       targetDelay: 120,
     }),
   );
-  const load = () => JSON.parse(db.prepare("SELECT body FROM civic_state WHERE id=1").get().body);
-  const update = db.transaction((fn) => {
-    const s = load(),
-      before = JSON.stringify(s);
-    const result = fn(s, clock());
-    const after = JSON.stringify(s);
-    if (before !== after) db.prepare("UPDATE civic_state SET body=? WHERE id=1").run(after);
-    return result;
-  }).immediate;
+  const { load, update, lookup, get, history, log, failed } = civicStore(db, clock);
   const seen = (id) => db.prepare("INSERT OR REPLACE INTO civic_active VALUES(?,?)").run(id, clock());
   const names = () =>
     Object.fromEntries(
@@ -265,7 +258,7 @@ export function civic({ db, move, admins, clock }) {
         typeof target === "string" && Object.hasOwn(n, target) && target !== id,
         "다른 멤버를 선택하세요.",
       );
-    const poll = s.polls.find((x) => x.id === b.ref),
+    const poll = lookup(s, "polls", b.ref),
       event = s.events.find((x) => !x.end && x.members.includes(id));
     if (b.action === "attendance")
       return check(reward(id, "출석", date(t), 1, 10), "오늘은 이미 출석했습니다.");
@@ -399,15 +392,6 @@ export function civic({ db, move, admins, clock }) {
       s.effects.push(x);
       return x;
     };
-    const incident = s.log.find(
-      (x) =>
-        x.id === b.ref &&
-        x.target === id &&
-        attacks.includes(x.key) &&
-        !x.blocked &&
-        !x.failed &&
-        !x.forgiven,
-    );
     const attack = (key, to) => {
       check(
         s.consent.includes(id) && s.consent.includes(to) && to !== id,
@@ -456,7 +440,12 @@ export function civic({ db, move, admins, clock }) {
       if (k === "pardon")
         notice(s, "특별사면장", n[id] + " 님이 " + n[to] + " 님의 이벤트 제재를 해제했습니다.", t);
     } else if (k === "forgive" || k === "revenge") {
-      check(incident, "본인이 당한 유효 사건을 선택하세요.");
+      const incident = lookup(s, "log", b.ref);
+      check(
+        incident && incident.target === id && attacks.includes(incident.key) &&
+          !incident.blocked && !incident.failed && !incident.forgiven,
+        "본인이 당한 유효 사건을 선택하세요.",
+      );
       if (k === "forgive") {
         incident.forgiven = t;
         notice(
@@ -663,6 +652,7 @@ export function civic({ db, move, admins, clock }) {
     update((s, t) => {
       advance(s, t);
       syncFloor(s, t);
+      return { ...s };
     });
   const execute = (id, b) =>
     update((s, t) => {
@@ -682,8 +672,7 @@ export function civic({ db, move, admins, clock }) {
       syncFloor(s, t);
     });
   function view(id) {
-    tick();
-    const s = load(),
+    const s = tick(),
       t = clock(),
       admin = admins.includes(id),
       inspector = current(s, id)?.key === "inspector";
@@ -701,18 +690,15 @@ export function civic({ db, move, admins, clock }) {
         ready: s.cool[id + p.key],
       })),
       effects: s.effects.filter((x) => !x.end).map(({ key, target, until }) => ({ key, target, until })),
-      positions: s.positions,
+      positions: history("positions"),
       bids: s.bids,
       events: s.events.filter((x) => !x.end),
       invitations: s.invitations.filter(
         (x) => x.target === id && !x.accepted && s.events.some((e) => e.id === x.event && !e.end),
       ),
-      log: s.log
-        .slice(admin || inspector ? 0 : -100)
-        .map(({ payment, requestId, ...x }) => x)
-        .reverse(),
+      log: log(admin || inspector).map(({ payment, requestId, ...x }) => x),
       requests: s.requests.filter((x) => admin || x.actor === id || (inspector && x.key === "audit")),
-      polls: s.polls.map(({ cast, voters, ...p }) => ({
+      polls: history("polls").map(({ cast, voters, ...p }) => ({
         ...p,
         counts: p.result ? p.counts : null,
         total: voters.length,
@@ -722,18 +708,18 @@ export function civic({ db, move, admins, clock }) {
     };
   }
   function fail(s, entry, t) {
-    const x = s.log.find((x) => x.id === entry);
+    const x = lookup(s, "log", entry);
     if (!x || x.failed) return;
     x.failed = t;
     if (x.payment.quota) s.spent[x.payment.quota]--;
     else move("mint", "burn", x.actor, "free", x.payment.paid, null, "실행 실패 환불", "system");
     delete s.cool[x.actor + x.key];
     if (x.incident) {
-      const incident = s.log.find((y) => y.id === x.incident);
+      const incident = lookup(s, "log", x.incident);
       if (incident) delete incident.revenged;
     }
     if (x.revote) {
-      const original = s.polls.find((y) => y.id === x.revote.id);
+      const original = lookup(s, "polls", x.revote.id);
       if (original) {
         original.result = x.revote.previous;
         delete original.repeated;
@@ -744,17 +730,13 @@ export function civic({ db, move, admins, clock }) {
       y.abort = true;
       stop(y, t);
     }
-    const poll = s.polls.find((p) => p.id === entry);
+    const poll = lookup(s, "polls", entry);
     if (poll && !poll.result) poll.result = "공고 실패";
   }
-  function audit() {
-    const s = load();
-    for (const { id } of db.prepare("SELECT id FROM members").all()) {
-      const total = db
-        .prepare("SELECT COALESCE(SUM(delta),0) n FROM ledger WHERE account=? AND bucket='auction'")
-        .get(id).n;
-      check(total === (s.bids.find((b) => b.id === id)?.amount || 0), "경매 예치 불일치");
-    }
+  function audit(balances) {
+    const { bids } = load();
+    for (const { id, auction } of balances)
+      check(auction === (bids.find((b) => b.id === id)?.amount || 0), "경매 예치 불일치");
   }
-  return { execute, view, tick, seen, voice, load, update, fail, audit };
+  return { execute, view, tick, seen, voice, load, update, get, lookup, failed, fail, audit };
 }

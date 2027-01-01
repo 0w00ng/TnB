@@ -73,6 +73,7 @@ test("경매 예치·상위 입찰 반환·낙찰 소각·겸직 제한·임기 
   const { store, p, run, tick, free, now } = setup(t);
   run(a, "bid", "ceo", { amount: 100 });
   assert.equal(store.wallet(a).held, 100);
+  assert.equal(store.wallet(a).ranking.find((m) => m.id === a).total, 1000);
   assert.throws(() => run(b, "bid", "ceo", { amount: 5000 }));
   assert.equal(free(a), 900);
   run(b, "bid", "ceo", { amount: 200 });
@@ -466,4 +467,62 @@ test("독방·유배 복귀, 강제 전보·채널 작명, 역할·집무실 만
   assert.equal(members.get(a).roles.cache.has("vip"), false);
   assert.equal(members.get(b).roles.cache.has("demote"), false);
   assert.equal(free(a), 987);
+});
+
+test("기존 civic JSON을 원본 보관 후 한 번만 이관하고 재시작 후 예치금과 작업을 보존", async (t) => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "tnb-civic-"));
+  const path = join(dir, "legacy.sqlite");
+  const clock = () => Date.UTC(2026, 11, 30, 4);
+  let store = treasury(path, [], clock);
+  t.after(() => {
+    if (store.db.open) store.db.close();
+    rmSync(dir, { recursive: true });
+  });
+  store.register({ id: a, name: "A" });
+  store.portal.execute(a, { requestId: randomUUID(), action: "bid", key: "ceo", amount: 100 });
+  const legacy = store.portal.load();
+  delete legacy.version;
+  legacy.log = Array.from({ length: 105 }, (_, i) => ({ id: "entry" + i, actor: a, key: "kick" }));
+  legacy.effects = [{ id: "closed", end: 1 }, { id: "recover", end: 1, remote: true }];
+  legacy.jobs = [{ id: "sent", sent: true }, { id: "waiting" }];
+  legacy.polls = [{ id: "poll", result: "가결", voters: [a], cast: [], counts: [1, 0, 0] }];
+  legacy.positions = [{ id: a, term: "first", end: 1 }, { id: a, term: "second", end: 2 }];
+  const body = JSON.stringify(legacy);
+  store.db.exec("DELETE FROM civic_backup_v1; DELETE FROM civic_bids");
+  store.db.prepare("UPDATE civic_state SET body=?").run(body);
+  const ledger = store.db.prepare("SELECT * FROM ledger ORDER BY seq").all();
+  store.db.close();
+
+  // A failed ledger audit must roll back both the migration and its version marker.
+  const invalid = JSON.stringify({ ...legacy, bids: [] });
+  const fixture = new Database(path);
+  fixture.prepare("UPDATE civic_state SET body=?").run(invalid);
+  assert.throws(() => treasury(path, [], clock), /경매 예치 불일치/);
+  assert.equal(fixture.prepare("SELECT body FROM civic_state").get().body, invalid);
+  assert.equal(fixture.prepare("SELECT COUNT(*) AS n FROM civic_log").get().n, 0);
+  assert.equal(fixture.prepare("SELECT COUNT(*) AS n FROM civic_backup_v1").get().n, 0);
+  fixture.prepare("UPDATE civic_state SET body=?").run(body);
+  fixture.close();
+
+  for (let pass = 0; pass < 2; pass++) {
+    store = treasury(path, [], clock);
+    assert.equal(store.db.prepare("SELECT body FROM civic_backup_v1").get().body, body);
+    assert.deepEqual(store.db.prepare("SELECT * FROM ledger ORDER BY seq").all(), ledger);
+    assert.equal(store.wallet(a).held, 100);
+    assert.equal(store.wallet(a).ranking[0].total, 1000);
+    const view = store.portal.view(a);
+    assert.equal(view.log.length, 100);
+    assert.equal(view.log[0].id, "entry104");
+    assert.equal(view.polls[0].result, "가결");
+    assert.equal(view.positions.length, 2);
+    const pending = store.portal.tick();
+    assert.deepEqual(pending.effects.map((x) => x.id), ["recover"]);
+    assert.deepEqual(pending.jobs.map((x) => x.id), ["waiting"]);
+    assert.equal(store.portal.get("log", "entry0").actor, a);
+    store.audit();
+    store.db.close();
+  }
 });

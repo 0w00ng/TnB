@@ -1,3 +1,4 @@
+import { readWallet, memberBalances } from "./wallet.js";
 import Database from "better-sqlite3";
 import { civic } from "./civic.js";
 import { randomUUID, createHash } from "node:crypto";
@@ -45,6 +46,9 @@ export function treasury(path, admins = [], clock = Date.now, initial = 1000) {
       contract TEXT, reason TEXT, actor TEXT, at INTEGER, UNIQUE(tx,account,bucket)
     ) STRICT;
     CREATE INDEX IF NOT EXISTS account_history ON ledger(account,bucket,seq);
+    CREATE INDEX IF NOT EXISTS ledger_page ON ledger(account,seq);
+    CREATE INDEX IF NOT EXISTS contract_state ON contracts(state);
+    CREATE INDEX IF NOT EXISTS payouts ON ledger(contract) WHERE delta>0 AND reason='정산';
     CREATE UNIQUE INDEX IF NOT EXISTS once_per_member ON ledger(account) WHERE reason='가입 지급' AND account!='mint';
     CREATE TRIGGER IF NOT EXISTS immutable BEFORE UPDATE ON ledger BEGIN SELECT RAISE(ABORT,'immutable'); END;
     CREATE TRIGGER IF NOT EXISTS permanent BEFORE DELETE ON ledger BEGIN SELECT RAISE(ABORT,'immutable'); END;
@@ -67,7 +71,7 @@ export function treasury(path, admins = [], clock = Date.now, initial = 1000) {
     insert.run(tx, from, source, -amount, left, contract, reason, actor, clock());
     insert.run(tx, to, target, amount, balance(to, target) + amount, contract, reason, actor, clock());
   }
-  const portal = civic({ db, move, admins, clock });
+  let portal;
   const register = db.transaction(({ id, name }) => {
     check(/^\d{16,20}$/.test(id));
     const added = db.prepare("INSERT OR IGNORE INTO members VALUES(?,?)").run(id, line(name, 100)).changes;
@@ -361,46 +365,11 @@ export function treasury(path, admins = [], clock = Date.now, initial = 1000) {
         assigned: u.state === "review" && !!u.dispute.admin && clock() - u.dispute.claimed < 24 * hour,
       };
     });
-    if (admin && c.state === "done")
-      c.payments = db
-        .prepare("SELECT tx,account,delta FROM ledger WHERE contract=? AND delta>0 AND reason='정산'")
-        .all(c.id);
     return c;
   }
-  function wallet(id) {
+  function wallet(id, options) {
     sweep();
-    const members = db.prepare("SELECT * FROM members").all();
-    const ranking = members
-      .map((m) => ({ ...m, total: balance(m.id) + balance(m.id, "held") }))
-      .sort((a, b) => b.total - a.total);
-    const all = db.prepare("SELECT body FROM contracts ORDER BY rowid DESC").all().map(decode);
-    let stats;
-    if (admins.includes(id)) {
-      const use = new Map();
-      const reasons = {};
-      let completed = 0;
-      for (const c of all) {
-        if (c.state === "cancelled") reasons[c.reason] = (reasons[c.reason] || 0) + 1;
-        if (c.units.some((u) => u.state === "paid") && c.state === "done") completed++;
-        if (c.units.length) for (const p of c.people) use.set(p.id, (use.get(p.id) || 0) + 1);
-      }
-      stats = {
-        participants: use.size,
-        repeat: [...use.values()].filter((n) => n >= 2).length,
-        completed,
-        reasons,
-      };
-    }
-    return {
-      id,
-      admin: admins.includes(id),
-      stats,
-      free: balance(id),
-      held: balance(id, "held") + balance(id, "auction"),
-      ranking,
-      history: db.prepare("SELECT * FROM ledger WHERE account=? ORDER BY seq DESC").all(id),
-      contracts: all.map((c) => visible(c, id)).filter(Boolean),
-    };
+    return readWallet(db, id, admins.includes(id), visible, options);
   }
   function evidence(id, key, index) {
     sweep();
@@ -425,7 +394,8 @@ export function treasury(path, admins = [], clock = Date.now, initial = 1000) {
       .map((c) => ({ title: c.title, kind: c.kind, count: c.people.length, finished: c.finished }));
   }
   function audit() {
-    portal.audit();
+    const balances = memberBalances(db);
+    portal.audit(balances);
     check(
       db.pragma("quick_check", { simple: true }) === "ok" &&
         !db.prepare("SELECT tx FROM ledger GROUP BY tx HAVING COUNT(*)<>2 OR SUM(delta)<>0 LIMIT 1").get() &&
@@ -445,9 +415,17 @@ export function treasury(path, admins = [], clock = Date.now, initial = 1000) {
           (held.get(p.id) || 0) + (c.state === "open" ? p.amount : c.amount * c.units.filter(active).length),
         );
     }
-    for (const { id } of db.prepare("SELECT id FROM members").all())
-      check(balance(id, "held") === (held.get(id) || 0), "예치액 검증 실패");
+    for (const { id, held: amount } of balances)
+      check(amount === (held.get(id) || 0), "예치액 검증 실패");
   }
-  audit();
+  try {
+    db.transaction(() => {
+      portal = civic({ db, move, admins, clock });
+      audit();
+    }).immediate();
+  } catch (error) {
+    db.close?.();
+    throw error;
+  }
   return { db, register, execute, wallet, sweep, archive, evidence, audit, portal };
 }

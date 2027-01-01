@@ -2,53 +2,10 @@ import { useEffect, useState, useRef } from "react";
 import Civic from "./Civic";
 import { request, base } from "./api/treasury";
 import "./treasury.css";
+import { types, states, date, money, member, roleName, link, summary, canSubmit, canConfirm } from "./contractUtils";
+import WalletLists from "./WalletLists";
+import { useWallet } from "./useWallet";
 
-const types = {
-  hire: "용병 모집",
-  bet: "게임 내기",
-  direct: "개인 계약",
-  promise: "약속 보증금",
-  physical: "실물 내기",
-};
-const states = {
-  open: "모집 중",
-  running: "진행 중",
-  done: "처리 완료",
-  cancelled: "취소",
-  pending: "이행 중",
-  confirm: "결과 확인",
-  review: "분쟁 검토",
-  paid: "정산 완료",
-  refunded: "반환 완료",
-};
-const date = (n) => new Date(n).toLocaleString("ko-KR", { dateStyle: "medium", timeStyle: "short" });
-const money = (n) => n.toLocaleString("ko-KR") + " TBC";
-const member = (c, id) => c.people.find((p) => p.id === id);
-const roleName = (c, role) =>
-  role === "payer" ? (c.workers ? "부담자" : "참가자") : c.kind === "promise" ? "확인자" : "수행자";
-const total = (c) => c.amount * c.count * Math.max(1, c.workers);
-const link = (c) => location.origin + "/systems/treasury?contract=" + c.id;
-const summary = (c) =>
-  c.kind === "physical"
-    ? "실물 기록 · " + c.count + "명"
-    : money(total(c)) +
-      " · " +
-      (c.workers ? c.count + "명 부담 / " + c.workers + "명 모집" : c.count + "명 참여");
-function canSubmit(c, u, id) {
-  return u.state === "pending" && (!u.worker || id === (c.kind === "promise" ? c.owner : u.worker));
-}
-function canConfirm(c, u, id) {
-  return (
-    u.state === "confirm" &&
-    !u.votes?.includes(id) &&
-    (!u.worker || (c.kind === "promise" ? u.worker === id : member(c, id)?.role === "payer"))
-  );
-}
-function needs(c, id) {
-  return (
-    (c.target === id && c.state === "open") || (member(c, id) && c.units.some((u) => canConfirm(c, u, id)))
-  );
-}
 function Share({ message, label = "모집글 복사" }) {
   const [status, set] = useState("");
   async function copy() {
@@ -510,33 +467,11 @@ function Detail({ c, wallet, send, name, back }) {
 
 const params = () => new URLSearchParams(location.search);
 export default function Treasury() {
-  const [wallet, set] = useState(null);
   const [tab, select] = useState(params().get("tab") === "civic" ? "사내 정치" : "홈");
   const [selected, open] = useState(params().get("contract"));
   const [busy, lock] = useState(false);
-  const [status, notify] = useState("인증 상태를 확인하고 있습니다.");
   const [error, warn] = useState("");
-  const [login, allow] = useState(null);
-  async function refresh() {
-    try {
-      set(await request("/wallet"));
-      notify("");
-      allow(false);
-    } catch (e) {
-      set(null);
-      allow(e.status === 401 || e.status === 403 ? await request("/methods").catch(() => null) : null);
-      notify(
-        params().get("auth") === "failed"
-          ? "디스코드 인증에 실패했습니다. 서버 가입 상태를 확인하세요."
-          : e.status === 401
-            ? "T&B 서버 멤버는 로그인 후 계약을 게시할 수 있습니다."
-            : "계약 서버 연결 대기 중입니다. 지금은 모집글 작성과 복사만 가능합니다.",
-      );
-    }
-  }
-  useEffect(() => {
-    refresh();
-  }, []);
+  const { wallet, ready, login, status, notify, refresh, loading } = useWallet(tab, selected);
   function navigate(next, key = null) {
     select(next);
     open(key);
@@ -554,44 +489,16 @@ export default function Treasury() {
         data,
       );
       navigate(data.action === "create" ? "내 계약" : tab, result.id);
+      if (result.id === selected) await refresh();
     } catch (e) {
       warn(e.status ? e.message : "처리 결과를 확인할 수 없습니다. 새로고침 후 내 계약을 확인하세요.");
-    } finally {
       await refresh();
+    } finally {
       lock(false);
     }
   }
   const name = (id) => wallet.ranking.find((m) => m.id === id)?.name + " · " + id.slice(-4);
   const detail = wallet?.contracts.find((c) => c.id === selected);
-  const rows = (list, empty) => (
-    <div className="grid gap-3 md:grid-cols-2">
-      {list.length ? (
-        list.map((c) => (
-          <button key={c.id} className="listing" onClick={() => navigate(tab, c.id)}>
-            <span>
-              {types[c.kind]} ·{" "}
-              {c.units.some((u) => u.state === "review")
-                ? "분쟁 검토"
-                : needs(c, wallet.id)
-                  ? "확인 필요"
-                  : states[c.state]}
-            </span>
-            <strong>{c.title}</strong>
-            <span>{summary(c)}</span>
-            <small>
-              {name(c.owner)} · {c.state === "open" ? "마감 " + date(c.close) : "기한 " + date(c.due)}
-            </small>
-          </button>
-        ))
-      ) : (
-        <p className="py-4 text-stone-400">{empty}</p>
-      )}
-    </div>
-  );
-  const mine = wallet?.contracts.filter((c) => member(c, wallet.id) || c.target === wallet.id || c.former);
-  const review = wallet?.contracts.filter(
-    (c) => c.units.some((u) => u.state === "review") && !member(c, wallet.id),
-  );
   return (
     <main className="treasury mx-auto max-w-6xl px-4 py-8 md:py-12">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
@@ -605,7 +512,7 @@ export default function Treasury() {
             <button className="primary" onClick={() => navigate("새 글")}>
               ＋ 새 글
             </button>
-            <button onClick={refresh}>새로고침</button>
+            <button disabled={loading || busy} onClick={() => refresh()}>새로고침</button>
             <button
               onClick={async () => {
                 try {
@@ -715,7 +622,9 @@ export default function Treasury() {
                 </button>
               ))}
             </nav>
-            {selected ? (
+            {!ready ? (
+              <p role="status">불러오는 중…</p>
+            ) : selected ? (
               detail ? (
                 <Detail
                   key={selected + detail.version}
@@ -727,99 +636,7 @@ export default function Treasury() {
             ) : (
               <>
                 {["권한 상점", "사내 정치"].includes(tab) && <Civic {...{ tab, wallet, refresh, name }} />}
-                {tab === "홈" && (
-                  <>
-                    <h2>내 확인이 필요한 계약</h2>
-                    {rows(
-                      mine.filter((c) => needs(c, wallet.id)),
-                      "지금 확인할 요청이 없습니다.",
-                    )}
-                  </>
-                )}
-                {["홈", "모집 중"].includes(tab) && (
-                  <>
-                    <h2>모집 중</h2>
-                    {rows(
-                      wallet.contracts.filter((c) => c.state === "open" && !c.target),
-                      "모집 중인 글이 없습니다.",
-                    )}
-                  </>
-                )}
-                {tab === "내 계약" && rows(mine, "참여한 계약이 없습니다.")}
-                {tab === "관리자" && wallet.stats && (
-                  <>
-                    <section className="paper">
-                      <h2>누적 운영 현황</h2>
-                      <p>
-                        참여 {wallet.stats.participants}명 · 재참여 {wallet.stats.repeat}명 · 정산 완료{" "}
-                        {wallet.stats.completed}건
-                      </p>
-                      {Object.entries(wallet.stats.reasons).map(([reason, n]) => (
-                        <p key={reason}>
-                          {reason} {n}건
-                        </p>
-                      ))}
-                    </section>
-                    <h2>분쟁 검토</h2>
-                    {rows(review, "검토할 분쟁이 없습니다.")}
-                    <h2>지급 정정</h2>
-                    {rows(
-                      wallet.contracts.filter((c) => c.payments?.length),
-                      "지급 내역이 없습니다.",
-                    )}
-                  </>
-                )}
-                {tab === "자산 랭킹" && (
-                  <section className="paper">
-                    <h2>총자산 · 예치액 포함</h2>
-                    {wallet.ranking.map((m, i) => {
-                      const games = mine.filter(
-                        (c) => c.kind === "bet" && c.units[0]?.state === "paid" && c.units[0].ranks?.[m.id],
-                      );
-                      const results = games.map((c) => c.units[0].ranks[wallet.id] - c.units[0].ranks[m.id]);
-                      return (
-                        <div className="line" key={m.id}>
-                          <span>
-                            {i + 1}　{name(m.id)}
-                            {m.id !== wallet.id && !!games.length && (
-                              <small className="block">
-                                내 상대 전적 · {results.filter((r) => r < 0).length}승{" "}
-                                {results.filter((r) => !r).length}무 {results.filter((r) => r > 0).length}패
-                              </small>
-                            )}
-                          </span>
-                          <b>{money(m.total)}</b>
-                        </div>
-                      );
-                    })}
-                  </section>
-                )}
-                {tab === "내 지갑" && (
-                  <section className="paper">
-                    <h2>거래 내역</h2>
-                    {wallet.history.map((h) => (
-                      <button
-                        className="line"
-                        key={h.seq}
-                        disabled={!h.contract}
-                        onClick={() => navigate(tab, h.contract)}
-                      >
-                        <span>
-                          {h.reason} ·{" "}
-                          {h.bucket === "held" ? "예치" : h.bucket === "auction" ? "경매 예치" : "사용 가능"}
-                          <br />
-                          <small>{date(h.at)}</small>
-                        </span>
-                        <span>
-                          {h.delta > 0 ? "+" : ""}
-                          {money(h.delta)}
-                          <br />
-                          <small>잔액 {money(h.balance)}</small>
-                        </span>
-                      </button>
-                    ))}
-                  </section>
-                )}
+                <WalletLists {...{ wallet, tab, name, navigate, refresh, loading }} />
               </>
             )}
           </>

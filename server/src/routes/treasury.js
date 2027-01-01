@@ -137,7 +137,15 @@ export function treasuryRouter(store, config, verify = guildMember) {
   router.use(express.json({ limit: "1500kb" }));
   router.get("/civic", (req, res) => res.json(store.civicApi.view(req.member)));
   router.post("/civic", async (req, res) => res.json(await store.civicApi.run(req.member, req.body)));
-  router.get("/wallet", (req, res) => res.json(store.wallet(req.member)));
+  router.get("/wallet", (req, res) => {
+    const { scope, before, contract } = req.query;
+    if (scope !== undefined)
+      check(["home", "open", "mine", "admin", "history", "ranking", "detail", "summary"].includes(scope));
+    if (before !== undefined)
+      check(typeof before === "string" && /^\d+$/.test(before) && Number.isSafeInteger(+before) && +before > 0);
+    if (scope === "detail") check(typeof contract === "string" && contract.length <= 36);
+    res.json(store.wallet(req.member, { scope, before, contract }));
+  });
   router.get("/contracts", (req, res) => res.json(store.wallet(req.member).contracts));
   router.get("/contracts/:id/evidence/:index", (req, res) =>
     res.json(store.evidence(req.member, req.params.id, Number(req.params.index))),

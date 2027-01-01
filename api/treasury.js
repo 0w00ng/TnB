@@ -10,7 +10,7 @@ export default async function handler(req, res) {
     const path = req.query?.route || query.pathname.replace(/^\/api\/treasury\//, "");
     if (typeof path !== "string" || !/^[a-zA-Z0-9_/-]{1,128}$/.test(path)) return res.status(400).end();
     const url = new URL("/api/treasury/" + path, origin);
-    for (const key of ["contract", "state", "code", "error"])
+    for (const key of ["contract", "state", "code", "error", "scope", "before"])
       if (typeof req.query[key] === "string") url.searchParams.set(key, req.query[key]);
     const headers = {
       cookie: (req.headers.cookie || "")

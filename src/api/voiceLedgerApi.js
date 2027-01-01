@@ -4,8 +4,8 @@ export function getVoiceLedgerEventUrl() {
   return `${API_BASE_URL}/api/voice/events`;
 }
 
-async function request(path) {
-  const response = await fetch(`${API_BASE_URL}${path}`);
+async function request(path, signal) {
+  const response = await fetch(`${API_BASE_URL}${path}`, { signal });
 
   if (!response.ok) {
     throw new Error(`Voice Ledger API request failed: ${response.status}`);
@@ -14,20 +14,20 @@ async function request(path) {
   return response.json();
 }
 
-export function fetchVoiceSummary() {
-  return request("/api/voice/summary");
+export function fetchVoiceSummary(signal) {
+  return request("/api/voice/summary", signal);
 }
 
-export function fetchVoiceRanking(range = "today") {
-  return request(`/api/voice/ranking?range=${encodeURIComponent(range)}`);
+export function fetchVoiceRanking(range = "today", signal) {
+  return request(`/api/voice/ranking?range=${encodeURIComponent(range)}`, signal);
 }
 
-export function fetchRecentVoiceSessions() {
-  return request("/api/voice/sessions/recent");
+export function fetchRecentVoiceSessions(signal) {
+  return request("/api/voice/sessions/recent", signal);
 }
 
-export function fetchActiveVoiceSessions() {
-  return request("/api/voice/active");
+export function fetchActiveVoiceSessions(signal) {
+  return request("/api/voice/active", signal);
 }
 
 export function fetchChannelStats(range = "week") {

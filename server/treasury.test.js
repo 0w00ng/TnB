@@ -347,3 +347,49 @@ test("OAuth state, 세션 발급과 로그아웃, 봇 참여와 웹 지갑 연�
   });
   assert.equal((await call("/wallet", { headers: { cookie } })).status, 401);
 });
+
+test("계약과 거래는 25건씩 조회하고 새 거래가 추가되어도 다음 페이지가 겹치지 않는다", (t) => {
+  const { s, start } = setup(t, [f]);
+  const initial = Array.from({ length: 28 }, () => start({ amount: 1 }));
+  const first = s.wallet(a, { scope: "mine" });
+  const history = s.wallet(a, { scope: "history" });
+  assert.equal(first.contracts.length, 25);
+  assert.equal(first.history.length, 0);
+  assert.equal(history.history.length, 25);
+  assert.equal(history.contracts.length, 0);
+  assert.equal(s.wallet(b, { scope: "open" }).contracts.length, 25);
+  assert.equal(s.wallet(b, { scope: "mine" }).contracts.length, 0);
+  const direct = start({ kind: "direct", target: b });
+  assert.equal(s.wallet(b, { scope: "home" }).contracts.length, 26);
+  assert.equal(s.wallet(c, { scope: "detail", contract: direct }).contracts.length, 0);
+  assert.equal(s.wallet(b, { scope: "detail", contract: direct }).contracts[0].id, direct);
+  const second = s.wallet(a, { scope: "mine", before: first.next });
+  assert.equal(second.next, undefined);
+  assert.deepEqual([...first.contracts, ...second.contracts].map((x) => x.id), initial.reverse());
+  const remaining = s.wallet(a, { scope: "history", before: history.next });
+  // Each deposit records both a free debit and a held credit.
+  const last = s.wallet(a, { scope: "history", before: remaining.next });
+  const entries = [...history.history, ...remaining.history, ...last.history];
+  assert.equal(entries.length, 1 + 28 * 2);
+  assert.equal(new Set(entries.map((h) => h.seq)).size, entries.length);
+  assert.equal(last.next, undefined);
+  assert.ok(remaining.history.every((x) => x.seq < history.next));
+  assert.equal(s.wallet(f, { scope: "admin" }).stats.completed, 0);
+  assert.equal(s.wallet(a, { scope: "admin" }).stats, undefined);
+});
+
+test("회원 수가 늘어도 지갑 조회 SQL 실행 수가 증가하지 않는다", (t) => {
+  const s = treasury(":memory:");
+  t.after(() => s.db.close());
+  s.register({ id: a, name: a });
+  const spy = t.mock.method(s.db, "prepare", s.db.prepare.bind(s.db));
+  const count = () => {
+    spy.mock.resetCalls();
+    s.wallet(a, { scope: "home" });
+    return spy.mock.callCount();
+  };
+  const baseline = count();
+  for (let i = 0; i < 100; i++) s.register({ id: "234567890123456" + i, name: String(i) });
+  assert.equal(count(), baseline);
+  spy.mock.restore();
+});

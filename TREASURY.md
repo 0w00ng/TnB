@@ -79,7 +79,15 @@ git diff --check
 - 담당자는 24시간 동안 분쟁 증빙을 볼 수 있다. 해결 즉시 운영자 열람을 막는다. 계약 최종 처리 7일 후 이미지 행을 삭제한다. 결과와 판정 사유는 남는다. 이미지에 개인정보를 담지 않고 백업 보존 기간과 접근 권한도 별도 관리한다.
 - 참가자 전원 공개 동의 시 제목, 유형, 인원과 완료일만 /archive에 표시한다. 제목에 개인정보를 적지 않는다.
 - SQLite contracts의 JSON에 계약 버전, 참여자, 동의, 수행자별 상태와 분쟁 기록을 저장한다. ledger는 거래별 차변과 대변을 추가하며 수정과 삭제를 차단한다. 정정은 비당사자 관리자가 기존 지급 거래 단위로 다른 참가자를 지정하고 사유를 입력한다. 기존 수령인의 사용 가능액이 모자라면 정정할 수 없다.
-- 서버 시작과 1분 주기로 원장과 예치액을 검산한다. 실패 시 Treasury를 중지하고 로그와 백업을 점검한다. 거래 요청 전에도 기한을 검사한다. 두 주 동안 누적 참여 4명, 재참여 2명, 정산 5건, 잔액 불일치 0건을 시범 목표로 확인한다. 관리자 통계는 DB 전체 누적 기준이다.
+- 시작 시 원장과 예치액을 검산하고, 이후 Node 서버는 1분마다, Cloudflare는 1시간마다 검산한다. 만료 처리는 두 환경 모두 1분마다 실행한다. 실패 시 Treasury를 중지하고 로그와 백업을 점검한다. 거래 요청 전에도 기한을 검사한다. 두 주 동안 누적 참여 4명, 재참여 2명, 정산 5건, 잔액 불일치 0건을 시범 목표로 확인한다. 관리자 통계는 DB 전체 누적 기준이다.
+
+## 지갑 조회 및 사내 정치 데이터 이관
+
+- 지갑의 예치액은 계약 예치금과 직책 경매 예치금의 합계다. 자산 랭킹에는 사용 가능 잔액과 두 예치금을 모두 포함한다.
+- 웹은 `/api/treasury/wallet?scope=...`에서 화면별 데이터를 받는다. 모집글, 내 계약, 지급 정정, 거래 내역은 25건씩 조회하며 응답의 `next` 값을 다음 요청의 `before`로 전달한다. 확인 요청과 분쟁 검토는 첫 화면에 함께 표시한다. 기존 주소에서 scope를 생략하면 전체 응답을 유지한다.
+- 배포 전에는 전체 SQLite 백업 또는 복원 가능한 시점을 확보한다. 백엔드를 먼저 적용하고 상태와 잔액을 확인한 후 프런트와 Vercel 프록시를 함께 배포한다.
+- 첫 시작 시 기존 `civic_state` JSON을 `civic_backup_v1`에 보관하고 사용 기록, 효과, 공지 작업, 투표, 이벤트, 직책, 입찰을 별도 테이블로 이관한다. 건수 및 원장 검산에 실패하면 이관을 롤백한다. 성공 시 본문에 version 2를 기록한다. Durable Object의 마이그레이션 태그는 변경하지 않는다.
+- `civic_backup_v1`에는 이관 시점의 사내 정치 데이터만 들어 있다. 구버전 서버로 되돌릴 때는 신규 거래를 먼저 확인하고 코드와 DB가 일치하는 시점으로 복원한다. 구버전 코드를 이관된 DB에 직접 연결하지 않는다.
 
 ## 권한 상점과 사내 정치
 
@@ -122,7 +130,7 @@ git diff --check
 $target = "_deploy_source/ivory"
 if ((Get-Content "$target/.vercel/project.json" -Raw | ConvertFrom-Json).projectName -ne "react-tailwind-css-1-tnb-trust") { throw "Vercel 프로젝트 확인 필요" }
 if (-not (Test-Path "$target/src/data/incidentLogs.local.json")) { throw "기존 공개 기록 확인 필요" }
-foreach ($file in "index.html","package.json","package-lock.json","vite.config.js","vercel.json","api/treasury.js","public/tnb-logo.png","src/main.jsx","src/styles.css","src/App.jsx","src/Treasury.jsx","src/treasury.css","src/Civic.jsx","src/api/treasury.js","src/api/voiceLedgerApi.js","src/data/incidents.js") {
+foreach ($file in "index.html","package.json","package-lock.json","vite.config.js","vercel.json","api/treasury.js","public/tnb-logo.png","src/main.jsx","src/styles.css","src/App.jsx","src/Treasury.jsx","src/treasury.css","src/Civic.jsx","src/CivicShop.jsx","src/VoiceChart.jsx","src/WalletLists.jsx","src/contractUtils.js","src/useVoiceLedger.js","src/useWallet.js","src/api/treasury.js","src/api/voiceLedgerApi.js","src/data/incidents.js") {
   Copy-Item -LiteralPath $file -Destination "$target/$file"
 }
 node node_modules/vite/bin/vite.js build $target

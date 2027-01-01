@@ -204,7 +204,12 @@ try {
   assert.equal((await wallet(first)).admin, true);
   assert.equal((await wallet(second)).admin, false);
   assert.equal((await wallet(second)).free, 900);
-  console.log("OAuth, membership, concurrent duplicate settlement OK");
+  for (const scope of ["home", "open", "history", "summary", "admin", "ranking", "mine", "detail"]) {
+    const page = await json("treasury/wallet?scope=" + scope + "&contract=" + id, first);
+    assert.equal(page.free, 1100);
+    assert.equal(page.contracts.length, ["ranking", "mine", "detail"].includes(scope) ? 1 : 0);
+  }
+  console.log("OAuth, membership, concurrent duplicate settlement and wallet pages OK");
   for (let i = 0; i < 100 && commands.length < 28; i++) await wait(50);
   assert.ok((await json("health")).discord);
   assert.equal(new Set(commands).size, 28);
