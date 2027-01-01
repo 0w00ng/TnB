@@ -20,6 +20,13 @@ function integer(n, min, max) {
 function standings(c, input) {
   const ranks = {};
   for (const p of c.people) ranks[p.id] = integer(input?.[p.id], 1, c.count);
+  if (c.teams) {
+    const [a, b] = c.teams.map((team) => {
+      check(team.every((id) => ranks[id] === ranks[team[0]]), "같은 팀은 같은 순위여야 합니다.");
+      return ranks[team[0]];
+    });
+    check(a !== b, "승리한 팀을 선택하세요. 무승부는 전원 합의로 반환하세요.");
+  }
   const sorted = Object.values(ranks).sort((a, b) => a - b);
   check(
     sorted.every((rank, i) => rank === i + 1 || rank === sorted[i - 1]),
@@ -96,6 +103,11 @@ export function treasury(path, admins = [], clock = Date.now, initial = 1000) {
       }
     }
     c.version++;
+    if (c.state === "done") c.finishedVersion ??= c.version;
+    for (const u of c.units) {
+      if (u.state === "review") u.dispute.since ??= c.version;
+      if (u.state === "confirm") u.since ??= c.version;
+    }
     db.prepare(
       "INSERT INTO contracts VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state, body=excluded.body",
     ).run(c.id, c.state, JSON.stringify(c));
@@ -115,6 +127,19 @@ export function treasury(path, admins = [], clock = Date.now, initial = 1000) {
     const workers = b.kind === "hire" ? integer(b.workers, 1, 20) : Number(personal);
     const count = personal ? 1 : integer(b.count, workers ? 1 : 2, 20);
     const amount = b.kind === "physical" ? 0 : integer(b.amount, 1, 100000);
+    check(count + workers <= 8, "본인을 포함해 최대 8명까지 참여할 수 있습니다.");
+    const roster = b.roster;
+    if (roster !== undefined) {
+      check(b.kind === "bet" && Array.isArray(roster) && roster.length === count &&
+        new Set(roster).size === count && roster.includes(id), "참가 명단을 확인하세요.");
+      const exists = db.prepare("SELECT 1 FROM members WHERE id=?");
+      for (const who of roster) check(typeof who === "string" && exists.get(who), "지갑을 개설한 멤버를 선택하세요.");
+    }
+    if (b.teams !== undefined) {
+      check(roster && Array.isArray(b.teams) && b.teams.length === 2 &&
+        b.teams.every((team) => Array.isArray(team) && team.length === count / 2) &&
+        b.teams.flat().every((who, i) => who === roster[i]), "팀 구성을 확인하세요.");
+    }
     const target = personal ? line(b.target, 20) : null;
     if (personal)
       check(
@@ -135,6 +160,7 @@ export function treasury(path, admins = [], clock = Date.now, initial = 1000) {
       count,
       amount,
       target,
+      ...(roster && { roster, teams: b.teams }),
       state: "open",
       version: 0,
       terms: 1,
@@ -147,6 +173,7 @@ export function treasury(path, admins = [], clock = Date.now, initial = 1000) {
   }
   function join(c, id, role) {
     check(c.state === "open" && !participant(c, id) && (!c.target || [c.owner, c.target].includes(id)));
+    check(!c.roster || c.roster.includes(id), "초대받은 멤버만 참여할 수 있습니다.");
     const payer = role === "payer";
     check(payer || role === "worker");
     check(
@@ -213,12 +240,13 @@ export function treasury(path, admins = [], clock = Date.now, initial = 1000) {
     const me = participant(c, id);
     if (b.action === "join") return join(c, id, b.role);
     if (b.action === "decline") {
-      check(c.state === "open" && c.target === id);
+      check(c.state === "open" && (c.target === id || (c.roster?.includes(id) && !me)));
       return refundOpen(c, "수신 거절", id);
     }
     if (b.action === "withdraw") {
       check(me && c.state === "open");
       if (id === c.owner) return refundOpen(c, "주최 취소", id);
+      (c.withdrawn ??= {})[id] = c.version + 1;
       move(id, "held", id, "free", me.amount, c.id, "철회", id);
       if (me.amount) (c.former ??= []).push(id);
       c.people.splice(c.people.indexOf(me), 1);
@@ -227,11 +255,13 @@ export function treasury(path, admins = [], clock = Date.now, initial = 1000) {
     if (b.action === "publish") {
       check(me && c.state === "done" && !c.published.includes(id));
       c.published.push(id);
+      if (c.kind === "bet" && b.clubResults === true) (c.clubResults ??= []).push(id);
       return;
     }
     check(c.state === "running");
     if (b.action === "cancel") {
       check(me && !c.cancel.includes(id));
+      c.cancelSince ??= c.version;
       c.cancel.push(id);
       if (c.cancel.length === c.people.length) for (const u of c.units.filter(active)) settle(c, u, true, id);
       return;
@@ -305,7 +335,10 @@ export function treasury(path, admins = [], clock = Date.now, initial = 1000) {
         )
           settle(c, u, true, "system");
       }
-      if (row.body !== JSON.stringify(c)) save(c, decode(row));
+      if (row.body !== JSON.stringify(c)) {
+        delete c.cancelSince;
+        save(c, decode(row));
+      }
     }
   }).immediate;
   const commit = db.transaction((id, b) => {
@@ -332,11 +365,22 @@ export function treasury(path, admins = [], clock = Date.now, initial = 1000) {
       );
       const note = line(b.note);
       move(entry.account, "free", b.to, "free", entry.delta, c.id, "정정", id);
+      c.finishedVersion = c.version + 1;
       (c.corrections ??= []).push({ tx: b.tx, to: b.to, note, actor: id, at: clock() });
     } else {
-      check(c.version === b.version, "계약이 변경됐습니다. 새로고침 후 다시 확인하세요.");
+      // Terms are immutable. Parallel joins or votes may share a view, never a prior result.
+      const u = c.units[b.index];
+      const since = ["join", "decline"].includes(b.action) && c.state === "open" ? c.withdrawn?.[id] ?? 1
+        : b.action === "publish" && c.state === "done" ? c.finishedVersion
+        : b.action === "cancel" && c.state === "running" ? c.cancelSince
+        : b.action === "confirm" && u?.state === "confirm" ? u.since
+        : b.action === "agree" && u?.state === "review" ? u.dispute.since
+        : undefined;
+      const concurrent = Number.isSafeInteger(b.version) && b.version >= since && b.version < c.version;
+      check(c.version === b.version || concurrent, "계약이 변경됐습니다. 새로고침 후 다시 확인하세요.");
       action(c, id, b);
     }
+    if (b.action !== "cancel") delete c.cancelSince;
     save(c, previous);
     db.prepare("INSERT INTO requests VALUES(?,?,?)").run(key, digest, c.id);
     return c.id;
@@ -350,15 +394,18 @@ export function treasury(path, admins = [], clock = Date.now, initial = 1000) {
     const admin = admins.includes(id) && !mine;
     const former = c.former?.includes(id);
     delete c.former;
+    delete c.withdrawn;
     if (
       !mine &&
-      (c.target ? c.target !== id : c.state !== "open") &&
+      (c.roster ? !c.roster.includes(id) || !["open", "cancelled"].includes(c.state) : c.target ? c.target !== id : c.state !== "open") &&
       !(admin && (c.state === "done" || c.units.some((u) => u.state === "review")))
     ) {
       if (!former) return null;
       return { ...c, people: [], units: [], published: [], cancel: [], corrections: [], former: true };
     }
     c.units = c.units.map((u) => {
+      if (mine && u.state === "review" && !admins.some((adminId) => !participant(c, adminId)))
+        u.refundAt = u.dispute.at + 72 * hour;
       if (
         mine ||
         (admin && u.state === "review" && u.dispute.admin === id && clock() - u.dispute.claimed < 24 * hour)

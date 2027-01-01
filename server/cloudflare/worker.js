@@ -34,7 +34,8 @@ export class Portal extends DurableObject {
     };
     const db = initializeDatabase(ctx.storage);
     importVoice(db, config.discordGuildId, env.VOICE_BOOTSTRAP);
-    interruptActiveSessions();
+    const verifiedMs = typeof TNB_VOICE_VERIFIED_MS === "number" ? TNB_VOICE_VERIFIED_MS : undefined;
+    interruptActiveSessions(undefined, verifiedMs);
     this.client = createDiscordClient(config);
     this.client.rest.options.makeRequest = (url, init) => fetch(url, init);
     this.app = createApp(this.client, config);

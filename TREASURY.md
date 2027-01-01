@@ -89,9 +89,19 @@ git diff --check
 - 첫 시작 시 기존 `civic_state` JSON을 `civic_backup_v1`에 보관하고 사용 기록, 효과, 공지 작업, 투표, 이벤트, 직책, 입찰을 별도 테이블로 이관한다. 건수 및 원장 검산에 실패하면 이관을 롤백한다. 성공 시 본문에 version 2를 기록한다. Durable Object의 마이그레이션 태그는 변경하지 않는다.
 - `civic_backup_v1`에는 이관 시점의 사내 정치 데이터만 들어 있다. 구버전 서버로 되돌릴 때는 신규 거래를 먼저 확인하고 코드와 DB가 일치하는 시점으로 복원한다. 구버전 코드를 이관된 DB에 직접 연결하지 않는다.
 
+## 8인 모임의 내기와 전적
+
+- 홈에서 출석하고 진행 중인 계약을 확인한다. 내기·계약에서 빠른 내기, 모집 중, 내 계약, 새 글을 선택한다. 내 정보에 프로필, 지갑, 상대 전적, 자산 랭킹, 시즌을 모았다. 권한 상점은 최근 100건의 사용 기록에서 본인이 성공한 상품을 사용 횟수 순으로 최대 3개 보여 준다.
+- 새 계약은 본인과 수행자를 모두 합해 최대 8명이다. 기존 계약은 유지한다. 빠른 내기는 1대1부터 4대4까지 지갑 보유자를 지정한다. 2대2 이상은 무작위로 팀을 섞을 수 있다. 초대할 때 주최자가 먼저 예치하고 초대받은 사람은 수락할 때 예치한다. 거절하거나 모집이 만료되면 전액 반환한다.
+- 팀전은 승리 팀을 선택하면 같은 팀 전원이 공동 순위가 되고 예치액을 균등하게 나눈다. 무승부는 전원 취소로 반환한다. 복수전은 직전 계약의 멤버, 팀, 게임, 금액, 판수와 규칙을 불러오고 마감과 이행 기한을 새로 정한다. 새 계약이므로 참여자마다 다시 동의한다.
+- 모집 조건이 같으면 같은 버전으로 여러 명이 참여할 수 있다. 철회 전의 버튼은 재사용할 수 없다. 확인은 같은 결과 제출 이후에만, 분쟁 합의는 같은 검토 시작 이후에만 허용한다. 정원, 권한, 중복, 잔액과 마감은 각각 처리할 때 다시 확인한다.
+- 홈의 오늘의 MVP는 한국 시간 기준 당일 출석·음성 활동 점수 순이다. 동점은 멤버 공개 경기의 1위 횟수로 가르고 그래도 같으면 공동 선정한다. 추가 지급은 없다. 게임 참여자 전원이 승패·손익을 포함한 공개에 동의한 경우에만 MVP 승수와 멤버 월간 결산에 반영한다. 과거의 보관소 공개 동의만으로는 포함하지 않는다.
+- 개인 전적은 정산 완료한 게임만 집계한다. 팀 승리는 1승, 개인전 공동 1위는 무승부다. 상대 전적은 같은 팀을 빼고 두 사람의 순위를 비교한다. 상대별 손익은 해당 상대와 겨룬 경기에서 본인의 정정 포함 순손익이다. 다인전은 상대마다 같은 경기가 포함되므로 상대별 손익을 합산하지 않는다. 월간 결산은 한국 시간 기준 정산일에 귀속한다.
+- 새 화면을 배포할 때 서버부터 적용한다. 계약 JSON에 선택 필드가 추가되며 기존 원장과 테이블은 유지한다.
+
 ## 내 프로필, 시즌, 알림과 운영 대시보드
 
-- 로그인 후 내기·계약의 내 프로필에서 최근 30일 총자산, 게임 전적, 직책, 업적과 최근 지갑 활동을 확인한다. 자산은 한국 날짜별로 사용 가능액과 예치액을 합산한다. 오늘은 조회 시점 기준이다. 게임 내기에서 단독 1위는 승리, 공동 1위는 별도 집계하며 반환한 내기는 제외한다. 음성 시간은 보상 인정 시간이다.
+- 로그인 후 내기·계약의 내 프로필에서 최근 30일 총자산, 게임 전적, 직책, 업적과 최근 지갑 활동을 확인한다. 자산은 한국 날짜별로 사용 가능액과 예치액을 합산한다. 오늘은 조회 시점 기준이다. 개인전 단독 1위와 팀전 우승은 승리, 개인전 공동 1위는 별도 집계하며 반환한 내기는 제외한다. 음성 시간은 보상 인정 시간이다.
 - 시즌은 매월 1일 한국 시간 0시에 시작한다. 출석 10점, 음성 보상 1시간당 20점(하루 최대 100점)으로 기존 보상 일자를 기준으로 합산한다. 지연된 음성 보상은 해당 월에 반영된다. 공동 순위 다음은 동점자 수만큼 건너뛴다. 지난 시즌의 모든 1위를 명예의 전당에 표시한다. 시즌과 업적은 TBC를 추가 지급하거나 초기화하지 않는다.
 - 알림은 기능 적용 후 발생한 계약 제안·마감·결과 확인·분쟁·정산, 직책 낙찰, 투표 시작과 종료를 대상으로 한다. 웹에서 알림을 열면 해당 항목으로 이동한다. 모두 읽음은 조회한 시점까지의 알림만 처리한다. 읽음 상태는 member_notices에 회원별로 보관한다. 새 알림은 탭 조회 또는 새로고침 시 반영된다.
 - 관리자 탭은 순소각(총소각에서 실행 실패 환불을 제외), 유통량, 예치액, Discord 공지·복구 대기 및 누적 실패를 표시한다. 유통량은 누적 발행에서 순소각을 뺀 값이다. 검산 시 사용 가능액과 계약·경매 예치액의 합과 비교한다.
@@ -138,7 +148,7 @@ git diff --check
 $target = "_deploy_source/ivory"
 if ((Get-Content "$target/.vercel/project.json" -Raw | ConvertFrom-Json).projectName -ne "react-tailwind-css-1-tnb-trust") { throw "Vercel 프로젝트 확인 필요" }
 if (-not (Test-Path "$target/src/data/incidentLogs.local.json")) { throw "기존 공개 기록 확인 필요" }
-foreach ($file in "index.html","package.json","package-lock.json","vite.config.js","vercel.json","api/treasury.js","public/tnb-logo.png","src/main.jsx","src/styles.css","src/App.jsx","src/Treasury.jsx","src/treasury.css","src/Civic.jsx","src/CivicShop.jsx","src/Profile.jsx","src/Season.jsx","src/Inbox.jsx","src/Operations.jsx","src/VoiceChart.jsx","src/WalletLists.jsx","src/contractUtils.js","src/useVoiceLedger.js","src/useWallet.js","src/api/treasury.js","src/api/voiceLedgerApi.js","src/data/incidents.js") {
+foreach ($file in "index.html","package.json","package-lock.json","vite.config.js","vercel.json","api/treasury.js","public/tnb-logo.png","src/main.jsx","src/styles.css","src/App.jsx","src/Treasury.jsx","src/treasury.css","src/Civic.jsx","src/CivicShop.jsx","src/Profile.jsx","src/QuickBet.jsx","src/Matches.jsx","src/Season.jsx","src/Inbox.jsx","src/Operations.jsx","src/VoiceChart.jsx","src/WalletLists.jsx","src/contractUtils.js","src/useVoiceLedger.js","src/useWallet.js","src/api/treasury.js","src/api/voiceLedgerApi.js","src/data/incidents.js") {
   Copy-Item -LiteralPath $file -Destination "$target/$file"
 }
 node node_modules/vite/bin/vite.js build $target
@@ -179,4 +189,5 @@ node cloudflare/voiceSnapshot.mjs $voiceDbPath | .\node_modules\.bin\wrangler.cm
 
 - Vercel production의 TREASURY_BACKEND_ORIGIN 및 VITE_VOICE_LEDGER_API_URL을 동일한 Worker HTTPS 주소로 설정한 뒤 위 운영 폴더에서 다시 배포한다. 봇 토큰은 Vercel 또는 프론트에 넣지 않는다.
 - /api/health에서 discord와 treasury를 확인한다. 음성 업데이트는 SSE를 사용하고 화면이 보일 때 1분마다 갱신한다. Worker가 재시작되면 진행 중이던 음성 기록은 중단으로 처리하고 현재 채널 상태로 새 기록을 시작한다. 1분 간격 예약 작업이 봇 연결을 확인한다. 무료 할당량 초과나 Discord 장애가 발생하면 기록 공백이 생길 수 있다.
+- 음성 접속 중 계획 배포 시 기존 Worker의 /api/health에서 Discord 연결과 /api/voice/summary에서 활성 세션을 확인한다. 조회한 서버 시각을 Unix 밀리초로 변환해 Wrangler 배포 명령에 `--define "TNB_VOICE_VERIFIED_MS:$verifiedMs"`를 추가한다. 2분 안에 재시작하면 기준 시각 이전부터 이어진 세션은 확인된 시각까지만 정상 집계한다. 재연결까지의 공백과 이후 새로 시작한 세션에는 이 기준을 적용하지 않는다. 평상시에는 옵션을 생략한다.
 - test:cloudflare는 외부 Discord 요청을 격리한 workerd 통합 테스트다. 운영 지갑 검증에는 동의한 별도 계정이 필요하다. 장애 시 Worker 버전을 복구하되 기존 Portal 바인딩과 SQLite를 삭제하지 않는다.

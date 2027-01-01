@@ -39,8 +39,9 @@ export function canConfirm(c, u, id) {
     (!u.worker || (c.kind === "promise" ? u.worker === id : member(c, id)?.role === "payer"))
   );
 }
+export const invited = (c, id) => c.target === id || (c.roster?.includes(id) && !member(c, id));
 export function needs(c, id) {
   return (
-    (c.target === id && c.state === "open") || (member(c, id) && c.units.some((u) => canConfirm(c, u, id)))
+    (invited(c, id) && c.state === "open") || (member(c, id) && c.units.some((u) => canConfirm(c, u, id)))
   );
 }

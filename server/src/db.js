@@ -66,7 +66,7 @@ export function getDb() {
   return db;
 }
 
-export function interruptActiveSessions(nowIso = dayjs().toISOString()) {
+export function interruptActiveSessions(nowIso = dayjs().toISOString(), verifiedMs) {
   const database = getDb();
   const sessions = database.prepare("SELECT * FROM active_voice_sessions").all();
 
@@ -77,21 +77,27 @@ export function interruptActiveSessions(nowIso = dayjs().toISOString()) {
     )
     VALUES (
       ?, ?, ?, ?, ?,
-      ?, ?, ?, 1, ?
+      ?, ?, ?, ?, ?
     )
   `);
 
+  // A planned deploy can confirm time up to the last healthy preflight, never the reconnect gap.
+  const age = Date.parse(nowIso) - verifiedMs;
+  const cutoff = Number.isSafeInteger(verifiedMs) && age >= 0 && age <= 120000
+    ? new Date(verifiedMs).toISOString() : null;
   const clear = database.prepare("DELETE FROM active_voice_sessions");
   const transaction = database.transaction(() => {
     for (const session of sessions) {
+      const verified = cutoff && session.joined_at < cutoff;
+      const leftAt = verified ? cutoff : nowIso;
       const durationSeconds = Math.max(
         0,
-        dayjs(nowIso).diff(dayjs(session.joined_at), "second"),
+        dayjs(leftAt).diff(dayjs(session.joined_at), "second"),
       );
 
       insert.run(
         session.guild_id, session.user_id, session.username, session.channel_id,
-        session.channel_name, session.joined_at, nowIso, durationSeconds, nowIso,
+        session.channel_name, session.joined_at, leftAt, durationSeconds, verified ? 0 : 1, nowIso,
       );
     }
 

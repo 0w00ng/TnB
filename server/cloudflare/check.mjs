@@ -209,6 +209,11 @@ try {
     assert.equal(page.free, 1100);
     assert.equal(page.contracts.length, ["ranking", "mine", "detail"].includes(scope) ? 1 : 0);
   }
+  const results = await json("treasury/wallet?scope=ranking", first);
+  assert.equal(results.matches.opponents[0].net, 100);
+  assert.equal(results.matches.opponents[0].id, b);
+  assert.deepEqual((await json("treasury/wallet?scope=season", second)).season.club, {});
+  assert.ok(Array.isArray((await json("treasury/wallet?scope=home", first)).today.leaders));
   const inbox = await json("treasury/wallet?scope=notifications", first);
   assert.ok(inbox.unread > 0);
   assert.equal((await json("treasury/notifications/read", first, { seq: inbox.notices[0].seq, all: true })).unread, 0);

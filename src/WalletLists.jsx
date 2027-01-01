@@ -1,7 +1,8 @@
+import { Rivals } from "./Matches";
 import Operations from "./Operations";
 import { types, states, date, money, member, summary, needs } from "./contractUtils";
 
-export default function WalletLists({ wallet, tab, name, navigate, refresh, loading }) {
+export default function WalletLists({ wallet, tab, name, navigate, refresh, loading, attend, rematch }) {
   const rows = (list, empty) => (
     <div className="grid gap-3 md:grid-cols-2">
       {list.length ? (
@@ -27,7 +28,9 @@ export default function WalletLists({ wallet, tab, name, navigate, refresh, load
       )}
     </div>
   );
-  const mine = wallet?.contracts.filter((c) => member(c, wallet.id) || c.target === wallet.id || c.former);
+  const mine = wallet?.contracts.filter((c) => member(c, wallet.id) || c.roster?.includes(wallet.id) || c.target === wallet.id || c.former);
+  const underway = mine.filter((c) =>
+    !needs(c, wallet.id) && (c.state === "running" || (c.roster && c.state === "open")));
   const review = wallet?.contracts.filter(
     (c) => c.units.some((u) => u.state === "review") && !member(c, wallet.id),
   );
@@ -35,18 +38,34 @@ export default function WalletLists({ wallet, tab, name, navigate, refresh, load
     <>
       {tab === "홈" && (
         <>
+          <section className="paper grid items-center gap-4 md:grid-cols-2">
+            <div>
+              <h2>오늘의 MVP</h2>
+              <p className="mt-2 font-bold text-teal-800">{wallet.today.leaders.map(name).join(", ") || "아직 활동 기록이 없습니다."}</p>
+              <p className="mt-1 text-sm text-stone-600">활동 {wallet.today.score}점 · 공개 경기 {wallet.today.wins}승<br />활동 점수가 같으면 승수로 결정합니다.</p>
+            </div>
+            <div className="flex flex-wrap gap-2 md:justify-end">
+              <button disabled={wallet.today.attended || loading} onClick={attend}>{wallet.today.attended ? "오늘 출석 완료" : "출석 +10 TBC"}</button>
+              <button className="primary" onClick={() => navigate("빠른 내기")}>빠른 내기</button>
+              <button onClick={() => navigate("새 글")}>새 글</button>
+            </div>
+          </section>
           <h2>내 확인이 필요한 계약</h2>
           {rows(
             mine.filter((c) => needs(c, wallet.id)),
             "지금 확인할 요청이 없습니다.",
           )}
+          {underway.length > 0 && <>
+            <h2>진행 중인 내기·계약</h2>
+            {rows(underway)}
+          </>}
         </>
       )}
       {["홈", "모집 중"].includes(tab) && (
         <>
           <h2>모집 중</h2>
           {rows(
-            wallet.contracts.filter((c) => c.state === "open" && !c.target),
+            wallet.contracts.filter((c) => c.state === "open" && !c.target && !c.roster),
             "모집 중인 글이 없습니다.",
           )}
         </>
@@ -76,22 +95,19 @@ export default function WalletLists({ wallet, tab, name, navigate, refresh, load
           )}
         </>
       )}
+      {tab === "상대 전적" && <Rivals {...{ wallet, name, navigate, rematch }} />}
       {tab === "자산 랭킹" && (
         <section className="paper">
           <h2>총자산 · 예치액 포함</h2>
           {wallet.ranking.map((m, i) => {
-            const games = mine.filter(
-              (c) => c.kind === "bet" && c.units[0]?.state === "paid" && c.units[0].ranks?.[m.id],
-            );
-            const results = games.map((c) => c.units[0].ranks[wallet.id] - c.units[0].ranks[m.id]);
+            const peer = wallet.matches.opponents.find((p) => p.id === m.id);
             return (
               <div className="line" key={m.id}>
                 <span>
                   {i + 1}　{name(m.id)}
-                  {m.id !== wallet.id && !!games.length && (
+                  {peer && (
                     <small className="block">
-                      내 상대 전적 · {results.filter((r) => r < 0).length}승{" "}
-                      {results.filter((r) => !r).length}무 {results.filter((r) => r > 0).length}패
+                      내 상대 전적 · {peer.wins}승 {peer.ties}무 {peer.losses}패
                     </small>
                   )}
                 </span>

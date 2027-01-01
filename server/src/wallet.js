@@ -1,4 +1,5 @@
-import { operations, profile, seasons } from "./activity.js";
+import { clubMonths, matches, todaySummary } from "./matches.js";
+import { activityRates, operations, profile, seasons } from "./activity.js";
 
 // Each subquery seeks the last entry via account_history without scanning past transactions.
 export function memberBalances(db) {
@@ -19,9 +20,10 @@ function walletBalances(balances, id) {
 }
 
 const pageSize = 25;
-const publicOpen = "state='open' AND json_extract(body,'$.target') IS NULL";
+const publicBet = "json_extract(body,'$.target') IS NULL AND json_extract(body,'$.roster') IS NULL";
+const publicOpen = "state='open' AND " + publicBet;
 const participant = "EXISTS (SELECT 1 FROM json_each(body,'$.people') WHERE json_extract(value,'$.id')=?)";
-const invited = "json_extract(body,'$.target')=?";
+const invited = "EXISTS (SELECT 1 FROM json_each(COALESCE(json_extract(body,'$.roster'), json_array(json_extract(body,'$.target')))) WHERE value=?)";
 const paid = "EXISTS (SELECT 1 FROM json_each(body,'$.units') WHERE json_extract(value,'$.state')='paid')";
 
 function stats(db) {
@@ -57,12 +59,17 @@ export function readWallet(db, id, admin, visible, { scope, before, contract } =
   const balances = memberBalances(db);
   const wallet = { id, admin, ...walletBalances(balances, id), history: [], contracts: [] };
   if (scope === "summary" || scope === "notifications") return wallet;
+  if (scope === "home") wallet.today = todaySummary(db, id, now, activityRates);
+  if (scope === "ranking") wallet.matches = matches(db, id);
   if (scope === "profile") {
     wallet.profile = profile(db, id, now, wallet.free + wallet.held);
     return wallet;
   }
   if (scope === "season") {
     wallet.season = seasons(db, now);
+    wallet.season.recap = matches(db, id).monthly;
+    wallet.season.club = clubMonths(db);
+    for (const month of Object.keys({ ...wallet.season.recap, ...wallet.season.club })) wallet.season.months[month] ??= [];
     return wallet;
   }
   if (admin && scope === "admin") {
@@ -118,7 +125,7 @@ export function readWallet(db, id, admin, visible, { scope, before, contract } =
         AND EXISTS (SELECT 1 FROM json_each(body,'$.units') WHERE json_extract(value,'$.state')='review')`, [id]));
       break;
     case "bot":
-      rows = list(`state='open' AND (json_extract(body,'$.target') IS NULL OR ${invited})
+      rows = list(`state='open' AND ((${publicBet}) OR ${invited})
         AND NOT ${participant}`, [id, id], 5);
       break;
     default:

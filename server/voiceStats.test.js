@@ -1,8 +1,28 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
-import { initializeDatabase } from "./src/db.js";
+import { initializeDatabase, interruptActiveSessions } from "./src/db.js";
 import { createVoiceStatsRouter } from "./src/routes/voiceStats.js";
+
+test("배포 직전 확인된 구간만 보존하고 이후 접속과 일반 재시작은 중단으로 처리한다", (t) => {
+  const db = initializeDatabase(":memory:");
+  t.after(() => db.close());
+  const now = Date.parse("2027-01-01T04:00:00Z");
+  const iso = (offset) => new Date(now + offset).toISOString();
+  const add = db.prepare("INSERT INTO active_voice_sessions VALUES(NULL,'g',?,'user','c','room',?)");
+  add.run("a", iso(-310000));
+  add.run("b", iso(-3000));
+  assert.equal(interruptActiveSessions(iso(0), now - 10000), 2);
+  for (const cutoff of [undefined, now - 121000, now + 1000]) {
+    add.run("a", iso(-310000));
+    interruptActiveSessions(iso(0), cutoff);
+  }
+  const rows = db.prepare("SELECT * FROM voice_sessions ORDER BY id").all();
+  assert.deepEqual(rows.map((r) => r.interrupted), [0, 1, 1, 1, 1]);
+  assert.equal(rows[0].duration_seconds, 300);
+  assert.equal(rows[0].left_at, iso(-10000));
+  assert.equal(interruptActiveSessions(iso(0), now - 10000), 0);
+});
 
 test("기간 경계를 넘은 음성 기록은 퇴장 전후에 같은 구간만 집계한다", async (t) => {
   const now = Date.parse("2026-12-31T00:10:00.125+09:00");

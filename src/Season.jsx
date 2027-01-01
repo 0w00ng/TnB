@@ -1,3 +1,4 @@
+import { Recap } from "./Matches";
 import { useState } from "react";
 
 const label = (month) => month.slice(0, 4) + "년 " + Number(month.slice(-2)) + "월";
@@ -8,15 +9,10 @@ export default function Season({ wallet, name, navigate }) {
   const [choice, choose] = useState(null);
   const selected = months[choice] ? choice : current;
   const rows = months[selected];
-  const past = Object.keys(months).filter((month) => month !== current);
+  const options = Object.keys(months).sort().reverse();
+  const past = options.filter((month) => month !== current && months[month].length);
   const own = rows.find((row) => row.id === wallet.id);
   const top = rows[0]?.score || 0;
-  const [search, filter] = useState("");
-  const matches = rows.filter((row) => name(row.id).toLowerCase().includes(search.trim().toLowerCase()));
-  function select(month) {
-    choose(month);
-    filter("");
-  }
   return (
     <>
       <section className="ink grid items-center gap-6 md:grid-cols-[1.2fr_1fr]">
@@ -25,8 +21,8 @@ export default function Season({ wallet, name, navigate }) {
           <div className="mt-2 flex flex-wrap items-center gap-4">
             <h2 className="!text-3xl">{label(selected)} 시즌</h2>
             <select aria-label="시즌 선택" className="!m-0 !w-auto !rounded-full !bg-slate-800 !py-2 !text-sm"
-              value={selected} onChange={(e) => select(e.target.value)}>
-              {Object.keys(months).map((m) => <option key={m} value={m}>{label(m)}</option>)}
+              value={selected} onChange={(e) => choose(e.target.value)}>
+              {options.map((m) => <option key={m} value={m}>{label(m)}</option>)}
             </select>
           </div>
           <p className="mt-4 text-sm leading-6 text-slate-300">
@@ -48,19 +44,17 @@ export default function Season({ wallet, name, navigate }) {
           </div>
         </div>
       </section>
+      <Recap season={wallet.season} month={selected} name={name} />
       <div className="grid items-start gap-4 lg:grid-cols-[1.5fr_1fr]">
         <section className="paper">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2>월간 랭킹</h2>
-            <input className="!m-0 !w-40 !max-w-full !py-2" type="search" placeholder="멤버 검색"
-              aria-label="시즌 멤버 검색" value={search} onChange={(e) => filter(e.target.value)} />
           </div>
           {!rows.length && <div className="py-8 text-center">
-            <p className="mb-4 text-stone-600">이번 달에는 아직 활동 기록이 없습니다.</p>
-            <button className="primary" onClick={() => navigate("사내 정치")}>출석하러 가기</button>
+            <p className="mb-4 text-stone-600">이달의 활동 기록이 없습니다.</p>
+            {selected === current && <button className="primary" onClick={() => navigate("홈")}>출석하러 가기</button>}
           </div>}
-          {rows.length > 0 && !matches.length && <p className="my-5">일치하는 멤버가 없습니다.</p>}
-          {matches.map(({ rank, id, score }) => (
+          {rows.map(({ rank, id, score }) => (
             <div key={id} className="mt-3 flex items-center gap-3 border-t border-stone-200 pt-3">
               <span className={`grid size-9 shrink-0 place-items-center rounded-full font-bold ${rank === 1 ? "bg-amber-200" : rank <= 3 ? "bg-stone-200" : ""}`}>{rank}</span>
               <div className="min-w-0 flex-1">
@@ -87,7 +81,7 @@ export default function Season({ wallet, name, navigate }) {
           {past.map((month) => {
             const leaders = months[month].filter((row) => row.rank === 1);
             return (
-              <button key={month} className="line" onClick={() => select(month)}>
+              <button key={month} className="line" onClick={() => choose(month)}>
                 <span className="min-w-0 flex-1"><small className="block text-stone-600">{label(month)} · {leaders.length > 1 ? "공동 1위" : "1위"}</small>
                   {leaders.map((row) => name(row.id)).join(", ")}</span>
                 <strong className="text-amber-900">{points(leaders[0].score)} ›</strong>

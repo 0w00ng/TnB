@@ -21,9 +21,12 @@ export function notifications(db, clock) {
   function contract(c, previous) {
     const people = c.people.map((p) => p.id);
     const alert = (ids, key, title) => send(ids, c.id + "/" + key, "contract", title, c.title, c.id);
+    if (c.state === "open" && c.roster && c.version === 1)
+      alert(c.roster.filter((id) => id !== c.owner), "invite", "게임 내기 초대");
     if (c.state === "open" && c.target) alert([c.target], "invite", "새 계약 제안");
     if (c.state === "cancelled") {
       if (c.target) people.push(c.target);
+      if (c.roster) people.push(...c.roster);
       alert(people, "closed", c.reason === "모집 만료" ? "모집 마감 · 계약 만료" : "계약 취소 · " + c.reason);
     }
     if (c.state === "running" && previous.state !== c.state) alert(people, "start", "모집 마감 · 계약 시작");

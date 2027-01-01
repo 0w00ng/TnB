@@ -1,11 +1,12 @@
 import { useEffect, useState, useRef } from "react";
+import QuickBet, { Teams } from "./QuickBet";
 import Civic from "./Civic";
 import Profile from "./Profile";
 import Season from "./Season";
 import Inbox from "./Inbox";
 import { request, base } from "./api/treasury";
 import "./treasury.css";
-import { types, states, date, money, member, roleName, link, summary, canSubmit, canConfirm } from "./contractUtils";
+import { types, states, date, money, member, roleName, link, summary, canSubmit, canConfirm, invited } from "./contractUtils";
 import WalletLists from "./WalletLists";
 import { useWallet } from "./useWallet";
 
@@ -32,7 +33,7 @@ function terms(c) {
   return [
     c.game && c.game + " · " + c.rounds + "판 · 다시하기 제외, 기한 내 대체",
     c.rule,
-    c.kind === "bet" && "공동 1위 균등 배분, 나머지는 참여 순서대로 1 TBC씩 지급",
+    c.kind === "bet" && !c.teams && "공동 1위 균등 배분, 나머지는 참여 순서대로 1 TBC씩 지급",
     c.kind === "promise" &&
       "본인이 완료를 신고하고 상대가 확인하면 보증금이 본인에게 돌아옵니다. 실패 시 별도 몰수는 없습니다.",
     c.kind === "physical" && "실물 이행만 기록합니다. TBC로 교환할 수 없습니다.",
@@ -73,7 +74,10 @@ function Composer({ wallet, send }) {
     close: Date.parse(v.close),
     due: Date.parse(v.due),
   };
-  const update = (k, value) => set({ ...v, [k]: value });
+  const update = (k, value) => set({
+    ...v, [k]: value,
+    ...(k === "kind" && value === "hire" && v.count + v.workers > 8 && { count: 8 - v.workers }),
+  });
   const input = (k, label, min, max, placeholder) => (
     <label>
       {label}
@@ -94,7 +98,7 @@ function Composer({ wallet, send }) {
     c.rule.trim() &&
     c.close > Date.now() &&
     c.due > c.close &&
-    c.count &&
+    c.count && c.count + c.workers <= 8 &&
     (physical || c.amount) &&
     (c.kind !== "bet" || c.game.trim());
   const cost = c.amount * Math.max(1, c.workers);
@@ -125,6 +129,7 @@ function Composer({ wallet, send }) {
             ))}
           </select>
         </label>
+        {!personal && <p className="text-sm text-stone-600">본인을 포함해 최대 8명까지 모집할 수 있습니다.</p>}
         {input("title", "제목", null, null, "예시 · 오늘 5인큐 마지막 한 자리")}
         {personal && (
           <label>
@@ -153,9 +158,9 @@ function Composer({ wallet, send }) {
               "count",
               c.workers ? "부담 인원 (본인 포함)" : "참가 인원 (본인 포함)",
               v.kind === "hire" ? 1 : 2,
-              20,
+              v.kind === "hire" ? 8 - v.workers : 8,
             )}
-          {v.kind === "hire" && input("workers", "모집할 수행자 수", 1, 20)}
+          {v.kind === "hire" && input("workers", "모집할 수행자 수", 1, 8 - v.count)}
           {!physical &&
             input("amount", v.kind === "hire" ? "수행자 한 명당 각자 낼 TBC" : "인당 TBC", 1, 100000)}
           {input("close", "모집 마감")}
@@ -218,6 +223,11 @@ function Report({ c, u, index, act, name, id }) {
       }
     }
     const ranks = Object.fromEntries(c.people.map((p) => [p.id, Number(data.get(p.id))]));
+    if (c.teams && data.get("winner")) {
+      c.teams.forEach((team, i) => {
+        for (const peer of team) ranks[peer] = +data.get("winner") === i ? 1 : team.length + 1;
+      });
+    }
     act(mode, {
       index,
       note: data.get("note"),
@@ -250,7 +260,15 @@ function Report({ c, u, index, act, name, id }) {
       {mode && (
         <form onSubmit={submit} className="space-y-3">
           {["submit", "resolve"].includes(mode) &&
-            !u.worker &&
+            c.teams && (
+              <label>승리 팀
+                <select name="winner" required={mode === "submit"} defaultValue="">
+                  <option value="">선택하세요</option>
+                  <option value="0">A팀</option><option value="1">B팀</option>
+                </select>
+              </label>
+            )}
+          {["submit", "resolve"].includes(mode) && !u.worker && !c.teams &&
             c.people.map((p) => (
               <label key={p.id}>
                 {name(p.id)} 순위 {mode === "resolve" && "(지급 시 필수)"}
@@ -297,7 +315,7 @@ function Report({ c, u, index, act, name, id }) {
     </div>
   );
 }
-function Detail({ c, wallet, send, name, back }) {
+function Detail({ c, wallet, send, name, back, rematch }) {
   const { id, admin } = wallet;
   const me = member(c, id);
   const [images, set] = useState({});
@@ -334,6 +352,8 @@ function Detail({ c, wallet, send, name, back }) {
           </span>
         ))}
       </div>
+      {c.teams && <Teams teams={c.teams} name={name} />}
+      {c.roster && c.state === "open" && <p>수락 대기 · {c.roster.filter((peer) => !member(c, peer)).map(name).join(", ")}</p>}
       {c.target && <p>지정 상대 · {name(c.target)}</p>}
       {c.state === "open" && (
         <div className="flex flex-wrap gap-2">
@@ -352,7 +372,7 @@ function Detail({ c, wallet, send, name, back }) {
                 ),
             )
           )}
-          {c.target === id && <button onClick={() => act("decline")}>거절</button>}
+          {invited(c, id) && <button onClick={() => (!c.roster || window.confirm("거절하면 모집이 취소되고 전원에게 예치금이 반환됩니다. 거절할까요?")) && act("decline")}>거절</button>}
           <Share message={shareText(c)} />
         </div>
       )}
@@ -366,7 +386,8 @@ function Detail({ c, wallet, send, name, back }) {
               {name(u.by)} 제출 · {u.result}
             </p>
           )}
-          {u.ranks && <p>{c.people.map((p) => name(p.id) + " " + u.ranks[p.id] + "위").join(" / ")}</p>}
+          {u.ranks && c.teams && <p>승리 팀 · {u.ranks[c.teams[0][0]] === 1 ? "A팀" : "B팀"}</p>}
+          {u.ranks && !c.teams && <p>{c.people.map((p) => name(p.id) + " " + u.ranks[p.id] + "위").join(" / ")}</p>}
           {u.winners?.length > 0 && <p>확정 · {u.winners.map(name).join(", ")}</p>}
           {u.state === "confirm" && u.votes && (
             <p>
@@ -376,6 +397,13 @@ function Detail({ c, wallet, send, name, back }) {
           {u.dispute && (
             <p>
               검토 사유 · {u.dispute.reason} {u.dispute.note} {u.dispute.proof}
+            </p>
+          )}
+          {me && u.state === "review" && (
+            <p className="text-sm leading-6 text-stone-700">
+              {u.result && "모두 기존 결과에 동의하면 정산합니다. "}
+              전원이 취소하면 남은 예치금이 반환됩니다.
+              {u.refundAt && <strong className="block">비참여 관리자가 없어 {date(u.refundAt)}까지 미해결 시 자동 반환됩니다.</strong>}
             </p>
           )}
           {me && u.state === "review" && u.result && (
@@ -412,12 +440,16 @@ function Detail({ c, wallet, send, name, back }) {
           미결액 전원 합의 취소 ({c.cancel.length}/{c.people.length})
         </button>
       )}
+      {me && c.kind === "bet" && c.units[0]?.state === "paid" && c.count <= 8 && (
+        <button className="primary" onClick={() => rematch(c)}>같은 조건으로 복수전</button>
+      )}{" "}
       {c.state === "done" && me && (
         <button
           disabled={c.published.includes(id)}
           onClick={() =>
-            window.confirm("전원 동의 시 제목, 유형, 인원, 완료일을 사이트에 공개합니다. 동의할까요?") &&
-            act("publish")
+            window.confirm("전원 동의 시 제목, 유형, 인원, 완료일을 사이트에 공개합니다." +
+              (c.kind === "bet" ? " 멤버용 MVP와 월간 결산에 승패와 손익을 포함합니다." : "") + " 동의할까요?") &&
+            act("publish", { clubResults: c.kind === "bet" })
           }
         >
           기록보관소 공개 동의 ({c.published.length}/{c.people.length})
@@ -469,18 +501,24 @@ function Detail({ c, wallet, send, name, back }) {
 }
 
 const params = () => new URLSearchParams(location.search);
-const destinations = { civic: "사내 정치", profile: "내 프로필", season: "시즌", alerts: "알림" };
+const play = ["빠른 내기", "모집 중", "내 계약", "새 글"];
+const personal = ["내 프로필", "내 지갑", "상대 전적", "자산 랭킹", "시즌"];
+const destinations = { quick: "빠른 내기", open: "모집 중", mine: "내 계약", new: "새 글", history: "내 지갑",
+  rivals: "상대 전적", ranking: "자산 랭킹", civic: "사내 정치", shop: "권한 상점", profile: "내 프로필", season: "시즌", alerts: "알림" };
 export default function Treasury() {
   const [tab, select] = useState(() => {
     const key = params().get("tab");
     return Object.hasOwn(destinations, key) ? destinations[key] : "홈";
   });
+  const [previous, replay] = useState(null);
+  const group = play.includes(tab) ? play : personal.includes(tab) ? personal : null;
   const [focus, highlight] = useState(null);
   const [selected, open] = useState(params().get("contract"));
   const [busy, lock] = useState(false);
   const [error, warn] = useState("");
   const { wallet, ready, login, status, notify, refresh, loading, readNotice } = useWallet(tab, selected);
   function navigate(next, key = null, ref = null) {
+    replay(null);
     highlight(ref);
     select(next);
     open(key);
@@ -489,6 +527,18 @@ export default function Treasury() {
     const query = key ? "?contract=" + encodeURIComponent(key) : target ? "?tab=" + target : "";
     history.replaceState(null, "", location.pathname + query);
     window.scrollTo(0, 0);
+  }
+  function rematch(c) {
+    navigate("빠른 내기");
+    replay(c);
+  }
+  async function attend() {
+    if (busy) return;
+    lock(true);
+    warn("");
+    try { await request("/civic", { action: "attendance" }); }
+    catch (e) { warn(e.message); }
+    finally { await refresh(); lock(false); }
   }
   async function send(data) {
     if (busy) return;
@@ -509,7 +559,12 @@ export default function Treasury() {
     }
   }
   const names = new Map(wallet?.ranking.map((m) => [m.id, m.name]));
-  const name = (id) => (names.get(id) || "멤버") + " · " + id.slice(-4);
+  const name = (id) => {
+    const label = names.get(id);
+    if (!label) return "멤버 · " + id.slice(-4);
+    return wallet.ranking.some((other) => other.id !== id && other.name === label)
+      ? label + " · " + id.slice(-4) : label;
+  };
   const detail = wallet?.contracts.find((c) => c.id === selected);
   return (
     <main className="treasury mx-auto max-w-6xl px-4 py-8 md:py-12">
@@ -528,9 +583,7 @@ export default function Treasury() {
               알림
               {wallet.unread > 0 && <span className="rounded-full bg-rose-700 px-2 py-0.5 text-xs text-white">{wallet.unread > 99 ? "99+" : wallet.unread}</span>}
             </button>
-            <button className="primary" onClick={() => navigate("새 글")}>
-              ＋ 새 글
-            </button>
+            {wallet.admin && <button aria-pressed={tab === "관리자"} onClick={() => navigate("관리자")}>관리자</button>}
             <button disabled={loading || busy} onClick={() => refresh()}>새로고침</button>
             <button
               onClick={async () => {
@@ -626,30 +679,22 @@ export default function Treasury() {
               </span>
             </div>
             <nav aria-label="내기·계약 메뉴" className="treasury-tabs flex flex-wrap gap-2">
-              {[
-                "홈",
-                "모집 중",
-                "내 계약",
-                "내 지갑",
-                "내 프로필",
-                "자산 랭킹",
-                "시즌",
-                "권한 상점",
-                "사내 정치",
-                ...(wallet.admin ? ["관리자"] : []),
-              ].map((t) => (
-                <button key={t} aria-pressed={tab === t && !selected} onClick={() => navigate(t)}>
-                  {t}
-                </button>
+              {[["홈", "홈"], ["내기·계약", play[0]], ["권한 상점", "권한 상점"], ["사내 정치", "사내 정치"], ["내 정보", personal[0]]].map(([label, t]) => (
+                <button key={t} aria-pressed={tab === t || group?.[0] === t || false} onClick={() => navigate(t)}>{label}</button>
               ))}
             </nav>
+            {group && !selected && (
+              <nav className="flex flex-wrap gap-2" aria-label="세부 메뉴">
+                {group.map((t) => <button key={t} aria-pressed={tab === t} onClick={() => navigate(t)}>{t}</button>)}
+              </nav>
+            )}
             {!ready ? (
               <p role="status">불러오는 중…</p>
             ) : selected ? (
               detail ? (
                 <Detail
                   key={selected + detail.version}
-                  {...{ wallet, send, name, c: detail, back: () => navigate(tab) }}
+                  {...{ wallet, send, name, rematch, c: detail, back: () => navigate(tab) }}
                 />
               ) : (
                 <p>종료되었거나 접근 권한이 없는 계약입니다.</p>
@@ -657,11 +702,12 @@ export default function Treasury() {
             ) : (
               <>
                 {["권한 상점", "사내 정치"].includes(tab) && <Civic {...{ tab, wallet, refresh, name, focus }} />}
+                {tab === "빠른 내기" && <QuickBet key={previous?.id || "new"} {...{ wallet, name, send, previous, navigate }} />}
                 {tab === "내 프로필" && <Profile {...{ wallet, name, navigate }} />}
                 {tab === "시즌" && <Season {...{ wallet, name, navigate }} />}
                 {tab === "알림" && <Inbox {...{ wallet, readNotice, navigate, loading, refresh }} />}
-                {["홈", "모집 중", "내 계약", "내 지갑", "자산 랭킹", "관리자"].includes(tab) && (
-                  <WalletLists {...{ wallet, tab, name, navigate, refresh, loading }} />
+                {["홈", "모집 중", "내 계약", "내 지갑", "자산 랭킹", "상대 전적", "관리자"].includes(tab) && (
+                  <WalletLists {...{ wallet, tab, name, navigate, refresh, loading, attend, rematch }} />
                 )}
               </>
             )}

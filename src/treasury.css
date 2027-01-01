@@ -125,6 +125,7 @@
   }
 }
 @media (max-width: 359px) {
-  .treasury-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .treasury .treasury-tabs { grid-template-columns: 0.6fr 1.2fr 1.1fr 1.1fr 1fr; gap: 0.2rem; }
+  .treasury .treasury-tabs button { font-size: 0.73rem; }
   .treasury-actions svg { display: none; }
 }

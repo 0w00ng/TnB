@@ -50,7 +50,7 @@ function Achievements({ profile: p }) {
     ["꾸준한 발걸음", "누적 출석", p.attendance, 7, "일"],
     ["대화의 중심", "음성 보상 인정", p.hours, 10, "시간"],
     ["약속 이행", "계약 정산", p.completed, 1, "건"],
-    ["단독 우승", "게임 내기 단독 1위", p.record.wins, 1, "회"],
+    ["첫 승리", "개인전 단독 1위 또는 팀 승리", p.record.wins, 1, "회"],
     ["첫 취임", "직책 낙찰", p.terms, 1, "회"],
   ];
   const earned = badges.filter(([, , n, goal]) => n >= goal).length;

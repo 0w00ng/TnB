@@ -24,7 +24,7 @@ export function profile(db, id, now, total) {
     SELECT kind, SUM(units) AS units FROM civic_rewards WHERE member=? GROUP BY kind
   `).all(id);
   const games = db.prepare(`
-    SELECT json_extract(body,'$.kind') AS kind, json_extract(body,'$.units[0].winners') AS winners
+    SELECT json_extract(body,'$.kind') AS kind, json_type(body,'$.teams') AS teams, json_extract(body,'$.units[0].winners') AS winners
     FROM contracts WHERE state='done'
       AND EXISTS (SELECT 1 FROM json_each(body,'$.people') WHERE json_extract(value,'$.id')=?)
       AND EXISTS (SELECT 1 FROM json_each(body,'$.units') WHERE json_extract(value,'$.state')='paid')
@@ -34,7 +34,7 @@ export function profile(db, id, now, total) {
     if (game.kind !== "bet") continue;
     const winners = JSON.parse(game.winners);
     if (!winners.includes(id)) record.losses++;
-    else if (winners.length > 1) record.ties++;
+    else if (!game.teams && winners.length > 1) record.ties++;
     else record.wins++;
   }
   const terms = db.prepare(`

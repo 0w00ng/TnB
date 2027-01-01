@@ -3,7 +3,7 @@ import { request } from "./api/treasury";
 
 const scopes = {
   홈: "home", "모집 중": "open", "내 계약": "mine", "내 지갑": "history",
-  "자산 랭킹": "ranking", 관리자: "admin", "내 프로필": "profile", 시즌: "season", 알림: "notifications",
+  "상대 전적": "ranking", "자산 랭킹": "ranking", 관리자: "admin", "내 프로필": "profile", 시즌: "season", 알림: "notifications",
 };
 
 export function useWallet(tab, selected) {

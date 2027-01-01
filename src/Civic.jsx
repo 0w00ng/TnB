@@ -6,7 +6,7 @@ export default function Civic({ tab, wallet, name, refresh, focus }) {
   const [v, set] = useState(null),
     [msg, notify] = useState(""),
     [busy, lock] = useState(false),
-    [group, filter] = useState("공격권"),
+    [category, filter] = useState(null),
     [now, time] = useState(Date.now());
   const reading = useRef(null);
   const sending = useRef(false);
@@ -76,6 +76,18 @@ export default function Civic({ tab, wallet, name, refresh, focus }) {
     if (loaded && focus) document.getElementById("civic-" + focus)?.scrollIntoView({ block: "center" });
   }, [focus, loaded]);
   if (!v) return <p>{msg || "사내 포털에 접속 중입니다."}</p>;
+  const usage = new Map();
+  for (const item of v.log.slice(0, 100)) {
+    if (item.actor === wallet.id && !item.failed)
+      usage.set(item.key, (usage.get(item.key) || 0) + 1);
+  }
+  const favorites = v.catalog.filter((p) => p.group !== "기간제직책" && usage.has(p.key))
+    .sort((a, b) => usage.get(b.key) - usage.get(a.key)).slice(0, 3);
+  const group = category === "자주 사용" && !favorites.length ? "공격권"
+    : category ?? (favorites.length ? "자주 사용" : "공격권");
+  const products = group === "자주 사용" ? favorites : v.catalog.filter(
+    (p) => p.group !== "기간제직책" && (group === "보관함" ? p.quantity : p.group === group),
+  );
   const label = (k) => v.catalog.find((x) => x.key === k)?.name || k;
   const remain = (t) => {
     const n = Math.max(0, Math.ceil((t - now) / 1000));
@@ -171,7 +183,7 @@ export default function Civic({ tab, wallet, name, refresh, focus }) {
         <>
           {v.admin && <Settings {...{ v, send }} />}
           <nav className="flex flex-wrap gap-2">
-            {[...new Set(v.catalog.map((x) => x.group)), "보관함"].map((x) => (
+            {[...(favorites.length ? ["자주 사용"] : []), ...new Set(v.catalog.map((x) => x.group)), "보관함"].map((x) => (
               <button aria-pressed={group === x} key={x} onClick={() => filter(x)}>
                 {x}
               </button>
@@ -179,13 +191,9 @@ export default function Civic({ tab, wallet, name, refresh, focus }) {
           </nav>
           {group === "기간제직책" && <p>기간제 직책은 사내 정치 탭의 직책 경매에서 입찰하세요.</p>}
           <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-            {v.catalog
-              .filter(
-                (p) => p.group !== "기간제직책" && (group === "보관함" ? p.quantity : p.group === group),
-              )
-              .map((p) => (
-                <Product key={p.key} {...{ p, wallet, v, send, name, remain, label }} />
-              ))}
+            {products.map((p) => (
+              <Product key={p.key} {...{ p, wallet, v, send, name, remain, label }} />
+            ))}
           </div>
         </>
       ) : (
